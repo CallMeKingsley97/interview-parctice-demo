@@ -20,3 +20,7 @@
 !docs/
 !docs/**
 
+# Static interview client.
+!frontend/
+!frontend/**
+
