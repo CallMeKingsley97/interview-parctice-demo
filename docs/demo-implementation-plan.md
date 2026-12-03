@@ -25,7 +25,9 @@ S4 的 B1 链路必须可运行；S5 的 B2 Realtime channel 也必须有完整�
 
 ## 3. 实现模块索引
 
-推荐模块职责如下，实际包路径由工程结构决定：
+推荐模块职责如下，实际包路径见 [`demo-architecture.md`](./demo-architecture.md) 第 4 节。
+
+其中 `AgentClient`（对 Python Agent 的内部 HTTP 客户端）与 `SpeechChannel` 系列（B1/B2 语音通道）都在 backend 内；Agent 服务只做单次模型推理，不持有业务状态。
 
 - `DocumentController`：无状态 multipart 解析，返回文本，不保存原文件。
 - `SessionController` / `PlanService`：创建、查询、Retry、start/end 和计划状态。

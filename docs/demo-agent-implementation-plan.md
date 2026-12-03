@@ -6,7 +6,7 @@
 
 ## 1. Agent 是什么
 
-Demo 中 Agent 是后端进程内的一组模型/语音调用，不是浏览器连接的独立服务。后端决定槽位、题型、追问上限、澄清排除、收尾和总分；Agent 只在被点名时生成文本、转写或音频。
+Demo 中 Agent 是独立的 Python 内网服务，只由后端调用；后端决定槽位、题型、追问上限、澄清排除、收尾和总分，Agent 只在被点名时生成文本、转写或音频。语音通道（B1/B2、PCM、Azure STT/TTS/Realtime）仍留在 Java 后端，不经过 Python。浏览器不直接连接 Agent。
 
 B1 与 B2 都必须实现。B1 使用现有 STT/TTS 管线包装；B2 使用 Realtime channel。两者共享编排器、落库、转写过滤和报告逻辑。
 
