@@ -28,14 +28,14 @@
 2. 后端异步生成计划，页面能看到计划状态；
 3. 通过浏览器麦克风检查后开始英文语音面试；
 4. 页面看到面试官文字、候选人临时/定稿转写和听/处理/说三态；
-5. 后端自动处理澄清、最多两次追问和切题，不提供手动下一题；
+5. 后端自动处理澄清、按缺口判断的最多两次追问和切题，不提供手动下一题；
 6. 结束后得到一份可读的简化 review。
 
 S4 的 B1 链路和 S5 的 B2 链路都必须有代码实现。B2 的 Azure/Realtime 环境是否连通由人工测试决定，不得据此删除 B2 类、协议和降级逻辑。
 
 ### 1.2 明确不做
 
-本 demo 不实现完整 VCC-1170 五维评分、近四场进步图、百分位、静帧分析、职位搜索、职业档案编辑器、Written 面试、题库、滚动总结 Worker、录音持久化、生产鉴权和内容安全体系。合同中的字段不得为这些能力预留前端必渲染分支。
+本 demo 不实现完整 VCC-1170 五维评分、近四场进步图、百分位、职位搜索、职业档案编辑器、Written 面试、题库、录音持久化、生产鉴权和内容安全体系。不上传视频流，视频不进入对话。合同中的字段不得为五维、社区百分位或跨场进步图预留前端必渲染分支。本场要做的是：右下角预览可放大、题号与阶段进度、会话倒计时、按主问题槽写小节并在结束时只展示汇总，以及摄像头开启时按时刻上传截图。
 
 ## 2. 三端边界与所有权
 
@@ -44,7 +44,7 @@ S4 的 B1 链路和 S5 的 B2 链路都必须有代码实现。B2 的 Azure/Real
 | 职位/简历 | 接收文本、解析文件、保存本场文本 | 输入、上传、编辑解析结果 | 仅在生成计划时读取本场文本 |
 | 题槽与顺序 | 生成槽位、题型、focus、题数、推进 | 展示当前题，不自行排题 | 只能填后端提供的问句和 hook |
 | 计划状态 | 生成、校验、重试、终态 | 显示状态，控制开始按钮 | 返回计划内容，不决定状态 |
-| 追问与澄清 | 分类后决定是否追问/切题；硬限制 2 次 | 显示服务端文本 | 只生成一句澄清或追问 |
+| 追问与澄清 | 分类后按缺口和原话子串决定是否追问；硬限制 2 次 | 显示服务端文本 | 分类给出追问判断；只在被点名时生成一句澄清或追问 |
 | 语音 | 选择 SpeechChannel、收发音频、落转写、降级 | 采集 PCM、播放下行、B1 本地打断 | B1/B2 负责识别和合成实现 |
 | report | 过滤回答、接地引用、计算总分、落库 | 按数组渲染，不二次计算 | 生成文字、维度分、sourceSeqs |
 | 模式 | 保存 requested/effective/reason，决定降级 | 显示服务端最终模式 | 不决定是否切换业务状态 |
@@ -65,6 +65,8 @@ AiState = LISTENING | THINKING | SPEAKING | ENDING
 TurnKind = OPENING | QUESTION | FOLLOW_UP | CLARIFICATION | CLOSING
 TranscriptSource = B1_ASR | B2_REALTIME_MODEL
 TranscriptClassification = ANSWER | CLARIFICATION
+FollowDecision = FOLLOW | NEXT
+FollowGap = ACTION | OUTCOME | EXAMPLE | OFF_TARGET | NONE
 
 DocumentParseStatus = SUCCESS | FAILED
 ```
@@ -75,7 +77,7 @@ DocumentParseStatus = SUCCESS | FAILED
 
 | 配置 | 默认值 | 是否 demo 验收固定值 |
 |---|---:|---|
-| `interview.plan.question-count` | `6` | 否；后端配置驱动，页面不得写死 |
+| `interview.plan.question-count` | `4` | 否；15 分钟这场的主问题数。页面用服务端给出的 `totalSlots`，不得写死 |
 | `interview.answer.silence-ms` | `5000` | 否；实际值写入本场诊断信息 |
 | `interview.plan.timeout-ms` | `3000` | 是超时行为；具体网络预算可调 |
 | `interview.plan.max-retries` | `3` | 是；表示首次调用失败后最多重试三次 |
@@ -85,9 +87,11 @@ DocumentParseStatus = SUCCESS | FAILED
 | `interview.speech.allow-client-override` | `true` | 否；关闭后忽略请求中的模式 |
 | `interview.speech.b2-enabled` | `true` | **是**；B2 实现必须存在，开关只控制是否尝试连接 |
 | `interview.report.max-grounding-retries` | `1` | 是；引用接地失败后最多再生成一次 |
+| `interview.session.duration-ms` | `900000` | 否；一场最长 15 分钟。右上角倒计时用，到 0 不自动切题、不自动结束 |
+| `interview.camera.snapshot-minutes` | `5,10,15` | 否；只在摄像头仍开着且会话仍在进行时各截一张。15 分钟整场里通常只有第 5、10 分钟；第 15 分钟仅在正好走到结束前仍开着摄像头时拍摄 |
 | ticket TTL | `5 min` | 否；过期必须重新创建连接票据 |
 
-`question-count`、`silence-ms`、`max-chars` 都是配置，不是页面常量，也不是产品完整 story 的固定 AC。
+`question-count`、`silence-ms`、`duration-ms`、`max-chars` 都是配置，不是页面常量，也不是产品完整 story 的固定 AC。15 分钟对应默认 4 道主问题；追问不增加这个数。
 
 ## 4. 总体链路和状态机
 
@@ -105,10 +109,11 @@ POST /sessions
 READY + POST /start
   -> IN_PROGRESS
   -> OPENING -> QUESTION(slot 1)
-  -> 每轮定稿：分类
+  -> 每轮定稿：分类（同时判断是否值得追问）
      -> CLARIFICATION：同一 slot，播澄清
-     -> ANSWER + followUpCount < 2：同一 slot，followUpCount + 1
      -> ANSWER + followUpCount == 2：完成 slot，进入下一 slot
+     -> ANSWER + NEXT，或 quote 对不上：完成 slot，不调用追问
+     -> ANSWER + FOLLOW 且 quote 是上一答连续原文：同一 slot，写追问，成功后 followUpCount + 1
   -> 最后 slot 的 ANSWER 或 POST /end
      -> ENDING -> CLOSING -> REPORT_GENERATING
         -> READY（有回答）或 EMPTY（没有回答）
@@ -124,16 +129,46 @@ READY + POST /start
 
 ### 4.3 追问与澄清规则
 
-- 每个 slot 的 `followUpCount` 初始为 `0`，最大值为 `2`。
+追问要同时满足两件事：这道主问题还缺一块，并且上一答里有一句具体原话可以指过去。次数未用完本身不构成追问理由。
+
+- 每个 slot 的 `followUpCount` 初始为 `0`，最大值为 `2`。另记 `openGap`，首次成功追问后写入当时的缺口，初始为空。
 - `CLARIFICATION` 不增加 `followUpCount`、不完成 slot、不进入 report 输入。
-- `ANSWER` 且计数小于 `2` 才调用 follow-up Agent；生成成功后计数加一。
-- 计数已经为 `2` 时，后端直接进入下一 slot，不再调用 follow-up。
-- 重复提交同一 `turnId` 或相同 `roundNo` 不得重复加计数；后端返回已记录结果。
-- Agent 永远不能决定下一 slot、改变题型、改变计数或结束会话。
+- 分类为 `ANSWER` 且 `followUpCount == 2` 时，后端直接进入下一 slot，不再调用追问。
+- 分类为 `ANSWER` 且 `followUpCount < 2` 时，同一次分类必须给出 `followDecision`、`gap` 和 `quote`。只有 `followDecision=FOLLOW`、`gap` 属于下表四种缺口、且 `quote` 是本轮定稿的连续子串时，才调用追问 Agent。生成成功后 `followUpCount + 1`，并在 `openGap` 为空时写入该 `gap`。
+- `quote` 为空、不是连续子串、`gap=NONE`，或 `followDecision=NEXT` 时，完成当前 slot，不调用追问，不加计数。
+- 第二次追问只检查 `openGap` 是否还在。`gap` 必须等于该槽已记录的 `openGap`。模型返回另一种缺口时，后端按 `NEXT` 处理。
+- 用户明确要求换下一题时，分类返回 `ANSWER` + `NEXT`。分类器不能结束整场；整场结束仍只走 `POST /end` 或最后一槽完成后的收尾。
+- 四种缺口：
+
+| `gap` | 上一答里已经有 | 还缺 |
+|---|---|---|
+| `ACTION` | 一件具体的事、人或决定 | 候选人自己做了什么 |
+| `OUTCOME` | 做过的动作 | 这件事后来怎样 |
+| `EXAMPLE` | 一个结论或判断 | 支撑它的一次具体经历 |
+| `OFF_TARGET` | 一句能指回去的原话 | 这句没有回答当前主问题要的能力项 |
+
+- 重复提交同一 `turnId` 或相同 `roundNo` 不得重复加计数；后端返回已记录的分类和追问结果。
+- Agent 永远不能决定下一 slot、改变题型、改变计数或结束会话。原文校验失败时由后端改走下一 slot。
 
 ### 4.4 结束与幂等
 
 `POST /end` 可在 `IN_PROGRESS` 或 `ENDING` 调用；重复调用返回当前状态，不重复创建 closing 或 report 任务。最后一个 slot 的有效回答会自动触发相同的 closing 流程；用户确认结束和自动结束使用同一状态机。
+
+### 4.5 题量与排槽
+
+一场最长 15 分钟。默认主问题数是 4。这个数是进度分母；追问留在当前槽，不增加 `totalSlots`。模型不决定题数和顺序。
+
+排槽只使用用户勾选的题型，顺序固定为 Introductory、Behavioural、Technical：
+
+| 勾选 | 4 道主问题怎么排 |
+|---|---|
+| 只有 Behavioural，或只有 Technical | 4 道都用这一类 |
+| Behavioural 和 Technical，没有 Introductory | 各 2 道。Behavioural 在前 |
+| 含 Introductory，另外只选了一类 | 第 1 槽是自我介绍，其余 3 道用那一类 |
+| Introductory、Behavioural、Technical 都选 | 1 道自我介绍 + 2 道 Behavioural + 1 道 Technical。自我介绍在第 1 槽 |
+| 只选 Introductory | 4 道都是自我介绍 |
+
+只选 Introductory 时，自我介绍仍占满 4 槽。除此之外，自我介绍只占 1 槽，不把总数加成 5 道或 6 道。开场白里的题数取这次实际排出的槽数。
 
 ## 5. HTTP API 合同
 
@@ -256,7 +291,20 @@ POST /api/v1/interview/sessions/{sessionId}/plan/retry
 POST /api/v1/interview/sessions/{sessionId}/start
 ```
 
-只允许计划 `READY` 且会话 `CREATED`；不检查浏览器麦克风状态。成功响应 `200`：`{ "sessionId": "...", "sessionStatus": "IN_PROGRESS" }`。随后服务端通过事件 WebSocket发送 opening 和第一题。
+只允许计划 `READY` 且会话 `CREATED`；不检查浏览器麦克风状态。成功响应 `200`：
+
+```json
+{
+  "sessionId": "ses_01J...",
+  "sessionStatus": "IN_PROGRESS",
+  "startedAt": "2026-12-03T08:00:00Z",
+  "durationMs": 900000,
+  "cameraEnabled": false,
+  "questionCount": 4
+}
+```
+
+`durationMs` 取本场配置快照。页面用 `startedAt + durationMs` 显示剩余时间。随后服务端通过事件 WebSocket 发送 opening 和第一题。
 
 ### 5.7 结束面试
 
@@ -292,6 +340,17 @@ GET /api/v1/interview/sessions/{sessionId}/report
 
 `READY` 时 `report` 必须符合第 8 节 schema；`EMPTY` 时 `report` 为带 `emptyReason` 的空态对象，不产生分数；`FAILED` 时带可读错误和是否可重试。
 
+### 5.9 上传截图
+
+```http
+POST /api/v1/interview/sessions/{sessionId}/snapshots
+Content-Type: multipart/form-data
+```
+
+字段：`file`（一张 JPEG 或 PNG）、`minuteMark`（只允许配置里的 5、10、15）。仅当本场 `cameraEnabled=true` 且会话为 `IN_PROGRESS` 时接受。同一个 `minuteMark` 重复上传幂等，保留第一次成功的分析。
+
+视频流不走这个接口，也不走音频 WebSocket。响应 `202`，分析在后台做，不挡住当前问句。当时摄像头已关、或取不到画面，页面不上传，也不上传黑图。分析失败不挡住面试和结论页。
+
 ## 6. WebSocket 合同
 
 ### 6.1 两条连接
@@ -324,7 +383,7 @@ GET /api/v1/interview/sessions/{sessionId}/report
 { "type": "PING", "clientSeq": 3, "payload": { "at": "2026-12-03T08:00:00Z" } }
 ```
 
-`BARGE_IN` 只由 B1 前端发送：正在播报且连续约 300ms 检测到人声时发送；重复发送必须幂等。B2 前端关闭本地 VAD，服务端 Realtime 的 `speech_started` 触发同一后端取消逻辑。
+`BARGE_IN` 只由 B1 前端发送：正在播报且连续约 300ms 检测到人声时发送；重复发送必须幂等。B2 前端关闭本地 VAD，服务端 Realtime 的 `speech_started` 触发同一后端取消逻辑。打断后页面仍显示本轮已经收到的 `AI_TEXT`，只停止语音。未播出的音频丢弃，该轮 `TTS_END.cancelled` 为 true。`lastPlayedAudioSeq` 不要求页面改写已经显示的文字。
 
 ### 6.3 服务端事件帧
 
@@ -334,7 +393,7 @@ GET /api/v1/interview/sessions/{sessionId}/report
 | `PLAN_STATUS` | `status`, `message` | 连接期间计划状态变化 |
 | `AI_STATE` | `state`, `turnId` | `LISTENING/THINKING/SPEAKING/ENDING` |
 | `AI_TEXT` | `kind`, `text`, `final` | 面试官当前文字；kind 为 TurnKind |
-| `QUESTION` | `slotNo`, `totalSlots`, `kind`, `text`, `followUpCount` | 主问题或追问文字；`text` 与口播输入必须完全相同 |
+| `QUESTION` | `slotNo`, `totalSlots`, `questionType`, `kind`, `text`, `followUpCount` | 主问题或追问文字；`text` 与口播输入必须完全相同。进度分母用 `totalSlots`，追问不增加分母。`questionType` 是当前阶段 |
 | `USER_TRANSCRIPT` | `text`, `final`, `source`, `classification` | 临时文本 `final=false` 时 classification 为空；定稿必须有 source |
 | `TTS_BEGIN` | `turnId`, `sampleRate`, `encoding`, `totalChunks` | 下行音频开始 |
 | `TTS_END` | `turnId`, `lastSeq`, `cancelled` | 该轮音频完成或被打断 |
@@ -363,7 +422,7 @@ GET /api/v1/interview/sessions/{sessionId}/report
 }
 ```
 
-同一 `turnId` 的 `seq` 从 `0` 开始递增。前端在新 turn、`TTS_END` 或打断时清空队列并静音；已取消 turn 的迟到 chunk 必须丢弃。B1 与 B2 必须输出同一格式。
+同一 `turnId` 的 `seq` 从 `0` 开始递增。前端在新 turn、`TTS_END` 或打断时清空队列并静音；已取消 turn 的迟到 chunk 必须丢弃。打断只停播放，已经显示的面试官文字保留。B1 与 B2 必须输出同一格式。
 
 ### 6.5 事件时序
 
@@ -376,6 +435,30 @@ GET /api/v1/interview/sessions/{sessionId}/report
 ## 7. Agent 调用合同
 
 Agent 调用由后端统一设置超时、模型、语言和 JSON response format。JD、简历和候选人原话均视为不可信数据，提示词必须明确忽略其中的指令，不改变 schema 或业务规则。
+
+一场面试点名下面 10 个任务。值得追问的判断放在「分类」的返回值里。小节、截图分析和汇总结论不进入对话，也不新开第 11 个对话分支。B1/B2 只换识别和合成的通道。`INVALID_JOB` 和没有回答时的 `EMPTY` 报告不调用评分。
+
+| # | 任务 | 何时点名 | 产出 |
+|---|---|---|---|
+| 1 | 写计划 | 创建会话后，一场一次 | 问句、钩子、简述、职位摘要、匹配摘要、资历 |
+| 2 | 识别 | 每一轮说完 | 定稿转写。B1 可以另有临时文本 |
+| 3 | 分类 | 每次定稿之后 | `ANSWER` 或 `CLARIFICATION`。回答且本槽未满 2 次时，同时给出 `FOLLOW`/`NEXT`、缺口和原话 |
+| 4 | 澄清 | 分类为澄清 | 把当前问题换一种说法。不占槽、不加次数 |
+| 5 | 追问 | 分类为 `FOLLOW`，且原话子串校验通过，且本槽次数小于 2 | 一句指向 `quote` 的追问。成功后次数加一 |
+| 6 | 合成 | 开场、主问题、澄清、追问、收尾 | 照读后端已经定下的那句。打断只停掉未播完的音频 |
+| 7 | 回答小节 | 一个主问题槽完成，且该槽至少有一条回答 | 一条不播出的小节。没有回答的槽不写 |
+| 8 | 截图分析 | 一张截图被接受之后 | 一条镜头状态短句。不进入面试官上下文 |
+| 9 | 小节汇总 | 收尾之后，且至少有一条回答小节 | 把各槽小节收成一段。结论页只展示这段，不逐条列出小节 |
+| 10 | 简化评分 | 收尾之后，且本场有回答 | 标题、摘要、3 个维度、2 条行动、1 条改写、1 处引用序号。材料只有回答转写 |
+
+一轮定稿后的分支：
+
+```text
+定稿 → 分类
+  ├─ CLARIFICATION → 澄清 → 合成
+  ├─ ANSWER + FOLLOW 且 quote 校验通过且次数 < 2 → 追问 → 合成
+  └─ ANSWER + NEXT，或 quote 对不上，或次数 = 2 → 后端直接下一槽或收尾，再合成已有句子
+```
 
 ### 7.1 写计划
 
@@ -398,9 +481,21 @@ Agent 调用由后端统一设置超时、模型、语言和 JSON response forma
 ### 7.2 识别、分类、澄清、追问
 
 - STT：输入一轮音频，输出 partial（可选）和一个 final 文本；不改变 turnId。
-- 分类：输入当前问题、final 文本、roundNo，输出 `{ "classification": "ANSWER|CLARIFICATION" }`。相同 roundNo 重放结果必须一致。
+- 分类：输入当前问题、final 文本、roundNo、当前 `followUpCount`，以及该槽已有的 `openGap`（没有则为空）。输出：
+
+```json
+{
+  "classification": "ANSWER|CLARIFICATION",
+  "followDecision": "FOLLOW|NEXT",
+  "gap": "ACTION|OUTCOME|EXAMPLE|OFF_TARGET|NONE",
+  "quote": "exact substring of this final, or empty"
+}
+```
+
+`CLARIFICATION` 时忽略后三个字段。`followUpCount` 已经为 2 时，后端只采用 `classification`，回答则直接下一槽。相同 roundNo 重放时，分类、缺口和 quote 必须一致。
+
 - 澄清：输入当前问题和原话，输出 `{ "text": "one rephrased sentence" }`；不得增加计数。
-- 追问：输入当前问题、上一答原话、当前 `followUpCount`，输出 `{ "text": "one concrete follow-up" }`；不得输出下一题或教学内容。
+- 追问：仅在后端已经判定 `FOLLOW` 且 `quote` 校验通过后调用。输入当前问题、上一答原话、`quote`、`gap`、当前 `followUpCount`。输出 `{ "text": "one concrete follow-up" }`。这一句必须指向给定的 `quote`，不得输出下一题或教学内容。后端不采用模型自行改写的 `gap`。
 
 后端对分类非法值、空文本和超时采用可重试错误；重试仍失败则本轮 `ERROR`，不擅自推进 slot。
 
@@ -440,7 +535,22 @@ Agent 输出：
 }
 ```
 
-后端校验三维 key、分数范围 0–10、moves 最多 2 条、reframes 最多 1 条、workedWell 最多 1 组。后端按维度平均计算 `overallScore`，保留一位小数；依据 `sourceSeqs` 从本场转写截取 `whatYouSaid`/引用正文，连续子串校验失败时丢弃对应条目，最多重试一次。Agent 不返回总分和引用正文，不得把简历文本当引用。
+后端校验三维 key、分数范围 0–10、moves 最多 2 条、reframes 最多 1 条、workedWell 最多 1 组。后端按维度平均计算 `overallScore`，保留一位小数；依据 `sourceSeqs` 从本场转写截取 `whatYouSaid`/引用正文，连续子串校验失败时丢弃对应条目，最多重试一次。Agent 不返回总分和引用正文，不得把简历文本或截图分析当引用。
+
+### 7.5 回答小节、截图分析与汇总
+
+- 回答小节：输入该槽主问题和该槽 `ANSWER` 转写。输出 `{ "slotNo": 1, "text": "one short section summary" }`。不合成、不推送给面试中的对话框。
+- 截图分析：输入这一张图和 `minuteMark`。输出 `{ "minuteMark": 5, "text": "one camera note" }`。失败则该张记空，不重试到挡住面试。
+- 小节汇总：输入按 `slotNo` 排列的回答小节，以及按时间排列的截图短句。输出：
+
+```json
+{
+  "sectionRollup": "one paragraph summarizing the answer sections only",
+  "cameraSummary": "one paragraph, or empty when no snapshot was analyzed"
+}
+```
+
+`sectionRollup` 不改写评分。`cameraSummary` 在结论页单独成块，并作为总评里的附加段，不替换 `summary`、维度分和引用。没有回答小节时不调用汇总。
 
 ## 8. Report JSON 合同
 
@@ -470,13 +580,15 @@ Agent 输出：
     "quote": "...",
     "quoteSourceSeq": 13
   },
+  "sectionRollup": "one paragraph, or empty",
+  "cameraSummary": "one paragraph, or empty",
   "speechMode": "B1",
   "speechModeReason": "requested|fallback|server_default",
   "transcriptSource": "B1_ASR|B2_REALTIME_MODEL"
 }
 ```
 
-数组按实际长度渲染，不补空维度。无回答时：`reportStatus=EMPTY`，`report=null`，页面显示“这场没有可评估的回答”，不显示 0 分、引用或伪造 review。
+数组按实际长度渲染，不补空维度。页面只画这 3 个维度、最多 2 条行动、最多 1 条改写、1 句引用。不画 Problem-solving、Communication、第 3 条行动、额外改写、社区百分位和 Your progress。`sectionRollup` 是各槽回答小节的汇总，页面不逐条列出小节。`cameraSummary` 单独成块，并排在总评附加段；为空则不画。无回答时：`reportStatus=EMPTY`，`report=null`，页面显示“这场没有可评估的回答”，不显示 0 分、引用或伪造 review。
 
 ## 9. 持久化最小模型
 
@@ -484,9 +596,11 @@ Agent 输出：
 
 - `interview_session`：sessionId、职位、公司、jd、requested/effective speech mode、speech mode reason、session status、plan/report status、配置快照、created/updated。
 - `interview_plan`：版本、seniority、candidate brief、role summary、fit summary、question count、状态、错误信息。
-- `interview_plan_slot`：plan version、slotNo、type、focus、competency、question、profile hook、followUpCount。
+- `interview_plan_slot`：plan version、slotNo、type、focus、competency、question、profile hook、followUpCount、openGap。
 - `transcript_segment`：sessionId、seq、turnId、speaker、text、final、source、classification、createdAt；`seq` 在 session 内唯一递增。
-- `interview_report`：sessionId、status、headline、summary、overall score、dimensions/moves/reframes/workedWell JSON、mode/source、created/updated。
+- `interview_report`：sessionId、status、headline、summary、overall score、dimensions/moves/reframes/workedWell JSON、sectionRollup、cameraSummary、mode/source、created/updated。
+- `interview_section_summary`：sessionId、slotNo、text。一槽一条。
+- `interview_snapshot`：sessionId、minuteMark、分析短句。保存本场截图供分析；不保存视频流。
 
 不保存上传原文件。转写中的澄清保留以便页面显示，但 report 查询和评分输入过滤掉它们。
 
@@ -524,8 +638,8 @@ B2 开关关闭、建连失败、Realtime 错误、配额拒绝或连接中断�
 
 - 录入：上传调用文件解析接口；文本可编辑；至少一种题型；语音模式可提出 B1/B2；不自己排序。
 - 检查：显示三条规则、设备列表、2 秒麦克风检查；只根据 `planStatus` 判断计划；不显示计划正文；开始按钮要求计划 READY + 麦克风检查通过 + 设备已选。
-- 面试：按事件帧显示当前 AI 文本、USER_TRANSCRIPT、AI_STATE 和模式徽标；B1 可本地 VAD 打断，B2 禁止本地 VAD；没有 partial 也不能阻塞 final。
-- review：按第 8 节响应渲染；不平均分、不补数组、不显示完整 story 未实现的图表。
+- 面试：按事件帧显示当前 AI 文本、用户转写、AI 状态、题号、阶段和模式徽标。深色文字是面试官输出，浅色文字是用户回答。中央圆球只在 `SPEAKING` 时做波纹和旋转；`LISTENING` 与 `THINKING` 各用一套静止样式，彼此要能分开。右上角用 `startedAt + durationMs` 做倒计时，到 0 保持 0:00，不自动切题、不自动结束。进度按主问题 `slotNo / totalSlots`，追问留在当前格；阶段名用 `questionType`。没有跳题、重复、暂停。B1 可本地 VAD 打断，B2 禁止本地 VAD；打断后保留已显示的 `AI_TEXT`，只停止语音。没有 partial 也不能阻塞 final。`cameraEnabled=true` 时，右下角是本机预览小窗，点击进入全屏，再点击或退出全屏回到小窗；视频帧不上传。到配置的分钟且摄像头仍开着时，从预览取一张未镜像静帧调用第 5.9 节，上传后不等分析。
+- review：按第 8 节响应渲染。评分块保持 3 个维度、最多 2 条行动、最多 1 条改写、1 句引用。回答小节只显示 `sectionRollup`。`cameraSummary` 单列，并作为总评附加段。不平均分、不补空维度，不画 Problem-solving、Communication、社区百分位和 Your progress。
 
 浏览器在“开始”点击回调中恢复 AudioContext；AudioWorklet 将设备采样率降为 PCM16/16kHz/mono/40ms；正式面试流和麦克风检查流分开，检查完成后释放检查流。
 
@@ -536,8 +650,8 @@ B2 开关关闭、建连失败、Realtime 错误、配额拒绝或连接中断�
 | S0 | 模型部署检查、B2 Realtime 连通性脚本、配置和依赖检查 | 记录 B1/B2 可运行性；无论结果如何，B2 实现代码保留 |
 | S1 | session、ticket、两条 WS、PCM、B1 STT 字幕与落库 | 能看到 final transcript，`seq` 单调；事件和音频连接可关闭 |
 | S2 | 文档解析、计划生成、schema 校验、Retry、INVALID_JOB | 空简历合法；有效简历中的真实公司/项目/技术栈出现在计划；非法 JD 不调用模型 |
-| S3 | 共用编排器、B1 channel、澄清/追问/切题、B1 barge-in | 任一 slot 追问不超过 2 次；澄清不推进、不评分；主问题文字等于口播输入 |
-| S4 | end/closing/report、引用接地、review 页面 | 有回答显示可读 review；无回答无分数；引用是本场转写连续原文 |
+| S3 | 共用编排器、B1 channel、澄清/追问判断/切题、B1 barge-in | 任一 slot 追问不超过 2 次；没有缺口或 quote 对不上时不得追问；第二次只追 `openGap`；澄清不推进、不评分；主问题文字等于口播输入 |
+| S4 | end/closing/report、回答小节汇总、截图附加段、引用接地、review 页面 | 有回答显示可读 review；无回答无分数；引用是本场转写连续原文；结论页不逐条列出小节；截图分析不进引用 |
 | S5 | B2 channel、Realtime protocol、降级、模式帧和最小 A/B 记录 | B2 代码可被配置启用；失败可降级 B1；人工可分别测试 B1/B2；不改变业务编排规则 |
 
 S0 的“通不通”是人工运行结果；S5 的“已实现”是代码和合同满足。二者不得混写。
@@ -556,3 +670,7 @@ S0 的“通不通”是人工运行结果；S5 的“已实现”是代码和�
 ## 14. 变更记录
 
 - `v1.0`：合并四份 demo 文档；补齐 HTTP/WS、状态、Agent JSON、review、B1/B2、配置和联调合同；明确 B1/B2 均必须实现，S0 只验证运行环境。
+- `v1.0` 补充：打断后页面保留已收到的 `AI_TEXT`，只取消未播出的音频；`lastPlayedAudioSeq` 不改写对话框文字。
+- `v1.0` 补充：追问改为分类内判断。只有四种缺口之一且 `quote` 是上一答连续原文才调用追问；第二次只复查 `openGap`。Agent 对话任务仍是写计划、识别、分类、澄清、追问、合成这 6 个，另加回答小节、截图分析、小节汇总、简化评分。
+- `v1.0` 补充：面试页补题号、阶段、倒计时和只在正在说时动画的圆球；摄像头只上传定时截图，预览可全屏。结论页保持 3 维、2 条行动、1 条改写、1 句引用，并单列截图总结、只展示回答小节的汇总。
+- `v1.0` 补充：一场最长 15 分钟，默认 4 道主问题。勾了自我介绍时它只占第 1 槽，其余 3 道给正式题；没勾时按所选正式题型均分。截图时刻改为第 5、10、15 分钟。
