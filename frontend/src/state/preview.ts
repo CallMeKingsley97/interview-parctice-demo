@@ -1,7 +1,7 @@
 import type { Report } from "../api/types";
 import type { AppState } from "./session";
 
-export type PreviewPage = "setup" | "check" | "speaking" | "listening" | "thinking" | "review" | "empty" | "fail";
+export type PreviewPage = "setup" | "check" | "speaking" | "listening" | "thinking" | "video" | "review" | "empty" | "fail";
 
 const report: Report = {
   headline: "A promising start, with opportunities to strengthen your interview performance.",
@@ -30,15 +30,18 @@ const report: Report = {
   cameraSummary: "At five minutes you looked at the screen and kept a steady posture.",
 };
 
-export function previewPageFrom(screen: string, reportStatus: string, aiState: string): PreviewPage {
+export function previewPageFrom(screen: string, reportStatus: string, aiState: string, serverCamera = false): PreviewPage {
   if (screen === "check") return "check";
-  if (screen === "interview") return aiState === "LISTENING" ? "listening" : aiState === "THINKING" ? "thinking" : "speaking";
+  if (screen === "interview") {
+    if (serverCamera) return "video";
+    return aiState === "LISTENING" ? "listening" : aiState === "THINKING" ? "thinking" : "speaking";
+  }
   if (screen === "review") return reportStatus === "EMPTY" ? "empty" : reportStatus === "FAILED" ? "fail" : "review";
   return "setup";
 }
 
 export function withPreview(current: AppState, page: PreviewPage): AppState {
-  const interview = page === "speaking" || page === "listening" || page === "thinking";
+  const interview = page === "speaking" || page === "listening" || page === "thinking" || page === "video";
   const review = page === "review" || page === "empty" || page === "fail";
   const form = current.form.jobTitle.trim()
     ? current.form
@@ -49,13 +52,15 @@ export function withPreview(current: AppState, page: PreviewPage): AppState {
     screen: interview ? "interview" : review ? "review" : page,
     banner: "",
     sessionId: null,
-    serverCamera: false,
+    serverCamera: page === "video",
     ending: false,
     submitting: false,
     starting: false,
     planStatus: page === "setup" ? "" : "READY",
     deviceId: page === "check" ? "preview-mic" : current.deviceId,
     mics: page === "check" ? [{ id: "preview-mic", label: "Built-in microphone" }] : current.mics,
+    micsLoaded: page === "check" ? true : current.micsLoaded,
+    micNamed: page === "check" ? true : current.micNamed,
     micPassedDeviceId: page === "check" ? "preview-mic" : current.micPassedDeviceId,
     micMessage: page === "check" ? "k:micReady" : current.micMessage,
     startedAt: interview ? Date.now() : current.startedAt,

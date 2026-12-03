@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openMicrophoneConstraint, preferredMicrophoneId } from "../../src/audio/micCheck";
+import { micErrorText, openMicrophoneConstraint, preferredMicrophoneId } from "../../src/audio/micCheck";
 
 describe("preferredMicrophoneId", () => {
   const ids = ["default", "mic-builtin", "communications"];
@@ -16,6 +16,14 @@ describe("preferredMicrophoneId", () => {
   it("falls back to the only listed input", () => {
     expect(preferredMicrophoneId(["default"])).toBe("default");
     expect(preferredMicrophoneId([])).toBe("");
+  });
+});
+
+describe("micErrorText", () => {
+  it("keeps a denied prompt separate from a device that failed to open", () => {
+    expect(micErrorText({ name: "NotAllowedError" })).toBe("k:micBlocked");
+    expect(micErrorText({ name: "NotSupportedError" })).toBe("k:micUnsupported");
+    expect(micErrorText({ name: "NotReadableError" })).toBe("k:micFail");
   });
 });
 

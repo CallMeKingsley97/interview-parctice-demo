@@ -95,9 +95,12 @@ export function InterviewScreen() {
   }, [state.lines]);
 
   useEffect(() => {
-    if (!state.serverCamera) return;
+    if (!state.serverCamera) {
+      camera.stop();
+      return;
+    }
     camera.start().catch(() => actions.showBanner("k:cameraBlocked"));
-    // The camera opens once when this interview enables it.
+    // Open when this interview enables the camera, and close when it does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.serverCamera]);
 
@@ -163,14 +166,14 @@ export function InterviewScreen() {
         )}
         <button type="button" className="btn-end" disabled={state.ending} onClick={() => setConfirming(true)}>{t("end")}</button>
       </div>
-      {camera.live && (
-        <button type="button" ref={camera.pipRef} className="pip" aria-label={camera.full ? t("leaveFull") : t("enterFull")} onClick={camera.toggleFull}>
+      {camera.live ? (
+        <div ref={camera.frameRef} className="pip" role="group" aria-label={t("moveCamera")} onPointerDown={camera.beginDrag}>
           <span className="pip-frame"><video ref={camera.videoRef} autoPlay playsInline muted /></span>
-          <span className="pip-badge" aria-hidden="true">
-            <svg viewBox="0 0 16 16"><path fill="currentColor" d="M5.2 2.4c.3-.8 1.4-.8 1.7 0l.5 1.2h1.2c.9 0 1.3 1.1.6 1.7L8.2 6.2l.5 1.3c.3.8-.6 1.5-1.3.9L6 7.4l-1.4 1c-.7.6-1.6-.1-1.3-.9l.5-1.3-1-1c-.7-.6-.3-1.7.6-1.7h1.2l.6-1.1z" /></svg>
-          </span>
-        </button>
-      )}
+          <button type="button" className="pip-badge" aria-label={camera.full ? t("leaveFull") : t("enterFull")} onClick={camera.toggleFull}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" d="M9.2 2.8h4v4M13.2 2.8 9.2 6.8M6.8 13.2h-4v-4M2.8 13.2l4-4" /></svg>
+          </button>
+        </div>
+      ) : null}
       {confirming && (
         <dialog open className="confirm">
           <h2>{t("endAsk")}</h2>

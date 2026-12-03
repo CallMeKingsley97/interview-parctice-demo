@@ -3,7 +3,7 @@ import { withTicket } from "../api/client";
 import { createSession, endSession, getReport, getSession, parseDocument, retryPlan, startSession } from "../api/endpoints";
 import { ApiError, type QuestionType, type Report, type ServerEvent, type SpeechMode } from "../api/types";
 import { startCapture } from "../audio/capture";
-import { labelsHidden, listMicrophones, preferredMicrophoneId, runMicCheck, unlockMicrophones } from "../audio/micCheck";
+import { labelsHidden, listMicrophones, micErrorText, preferredMicrophoneId, runMicCheck, unlockMicrophones } from "../audio/micCheck";
 import { PlayerQueue } from "../audio/player";
 import { SAMPLE_CASES } from "../features/setup/presets";
 import { withPreview, type PreviewPage } from "./preview";
@@ -34,6 +34,7 @@ export type AppState = LiveState & {
   deviceId: string;
   mics: { id: string; label: string }[];
   micsLoaded: boolean;
+  micNamed: boolean;
   micPassedDeviceId: string | null;
   micMessage: string;
   micLevel: number;
@@ -74,6 +75,7 @@ function initialState(): AppState {
     deviceId: "",
     mics: [],
     micsLoaded: false,
+    micNamed: false,
     micPassedDeviceId: null,
     micMessage: "",
     micLevel: 0,
@@ -398,8 +400,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const named = devices.some((device) => device.label);
       let micMessage = notice || current.micMessage;
       if (!passed && current.micPassedDeviceId) micMessage = "k:checkThisMic";
-      if (named && (micMessage === "k:micBlocked" || micMessage === "k:micMissing" || micMessage === "k:micFail")) micMessage = "";
-      return { ...current, mics, deviceId, micsLoaded: true, micPassedDeviceId: passed, micMessage };
+      if (named && (micMessage === "k:micBlocked" || micMessage === "k:micMissing" || micMessage === "k:micFail" || micMessage === "k:micUnsupported")) micMessage = "";
+      return { ...current, mics, deviceId, micsLoaded: true, micNamed: named, micPassedDeviceId: passed, micMessage };
     });
   }
 
@@ -413,16 +415,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function loadMics(preferred = "", mode: "list" | "ensure" | "ask" = "list") {
+  async function loadMics(preferred = "", mode: "list" | "ask" = "list") {
     const ticket = micTicket.current + 1;
     micTicket.current = ticket;
     try {
       let devices = mode === "ask" ? [] : await listMicrophones();
       if (micTicket.current !== ticket) return;
       let notice = "";
-      const shouldUnlock = mode === "ask" || (mode === "ensure" && labelsHidden(devices));
-      if (shouldUnlock) {
-        if (mode !== "ask" && await microphoneDenied()) {
+      // Opening the microphone only happens from the allow button. Entering the page just lists devices.
+      if (mode === "ask") {
+        if (await microphoneDenied()) {
           notice = "k:micBlocked";
         } else {
           notice = await unlockMicrophones();
@@ -436,15 +438,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             if (micTicket.current !== ticket) return;
           }
           if (!labelsHidden(devices)) notice = "";
-          // A prompt opened from page load can be rejected before the user sees it. The allow button retries from a click.
-          else if (mode === "ensure" && notice === "k:micBlocked") notice = "";
         }
       }
       if (micTicket.current !== ticket) return;
       storeMics(devices, preferred, notice);
     } catch {
       if (micTicket.current !== ticket) return;
-      storeMics([], preferred, "k:micFail");
+      storeMics([], preferred, mode === "ask" ? "k:micFail" : "");
     }
   }
 
@@ -452,24 +452,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   loadMicsRef.current = loadMics;
 
   useEffect(() => {
-    if (state.screen !== "check") return;
+    if (state.screen !== "check" || !state.sessionId) return;
     if (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")) return;
     let active = true;
     const onChange = () => {
       if (active && !unlockingMic.current) void loadMicsRef.current();
     };
     navigator.mediaDevices?.addEventListener("devicechange", onChange);
-    unlockingMic.current = true;
-    void loadMicsRef.current("", "ensure").finally(() => {
-      if (active) unlockingMic.current = false;
-    });
+    void loadMicsRef.current("", "list");
     return () => {
       active = false;
       micTicket.current += 1;
-      unlockingMic.current = false;
       navigator.mediaDevices?.removeEventListener("devicechange", onChange);
     };
-  }, [state.screen]);
+  }, [state.screen, state.sessionId]);
 
   const actions = useMemo<SessionActions>(() => ({
     setField(key, value) {
@@ -689,7 +685,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           });
           stopMic.current = capture.stop;
         } catch (err) {
-          patch({ banner: err instanceof Error ? err.message : "k:micFail" });
+          patch({ banner: micErrorText(err) });
         }
       } catch (err) {
         const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : "k:startFail";
@@ -734,11 +730,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const orb = new URLSearchParams(location.search).get("state");
     const page: PreviewPage = at === "check"
       ? "check"
-      : at === "interview"
-        ? orb === "thinking" ? "thinking" : orb === "listening" ? "listening" : "speaking"
-        : at === "empty" || at === "fail" || at === "review"
-          ? at
-          : "setup";
+      : at === "video"
+        ? "video"
+        : at === "interview"
+          ? orb === "thinking" ? "thinking" : orb === "listening" ? "listening" : "speaking"
+          : at === "empty" || at === "fail" || at === "review"
+            ? at
+            : "setup";
     setState((current) => withPreview(current, page));
   }, []);
 

@@ -37,15 +37,16 @@ export function CheckScreen() {
           <label htmlFor={state.mics.length > 0 ? "mic-select" : "mic-allow"}>{t("device")}</label>
           {state.mics.length > 0 ? (
             <select id="mic-select" className="field" value={state.deviceId} onChange={(event) => actions.setDevice(event.target.value)}>
-              {state.mics.map((mic) => <option key={mic.id} value={mic.id}>{mic.label}</option>)}
+              {state.mics.map((mic) => <option key={mic.id || mic.label} value={mic.id}>{mic.label}</option>)}
             </select>
-          ) : state.micsLoaded ? (
+          ) : !state.micsLoaded ? (
+            <p id="mic-allow" className="help">{t("findingMic")}</p>
+          ) : null}
+          {state.micsLoaded && !state.micNamed && (
             <>
               <p className="help">{t("allowMicHelp")}</p>
-              <button id="mic-allow" type="button" className="btn btn-upload" onClick={() => void actions.allowMic()}>{t("allowMic")}</button>
+              <button id="mic-allow" type="button" className="btn btn-primary" onClick={() => void actions.allowMic()}>{t("allowMic")}</button>
             </>
-          ) : (
-            <p id="mic-allow" className="help">{t("findingMic")}</p>
           )}
           <div className="meter" aria-hidden="true"><span style={{ transform: `scaleX(${state.micLevel})` }} /></div>
           <button type="button" className="btn btn-upload" disabled={state.checking || !state.deviceId} onClick={() => void actions.checkMic()}>

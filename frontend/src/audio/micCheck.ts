@@ -26,8 +26,9 @@ export function labelsHidden(devices: MediaDeviceInfo[]): boolean {
 }
 
 // Opens the default microphone so the browser will reveal device names, then releases it.
+// Call this from a click. A request made while entering the page does not count as a user gesture, so the browser skips the permission prompt.
 export async function unlockMicrophones(): Promise<string> {
-  if (!navigator.mediaDevices?.getUserMedia) return "k:micFail";
+  if (!navigator.mediaDevices?.getUserMedia) return "k:micUnsupported";
   let stream: MediaStream | null = null;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -47,10 +48,9 @@ export function openMicrophoneConstraint(deviceId: string): MediaTrackConstraint
 
 export function micErrorText(err: unknown): string {
   const name = err && typeof err === "object" && "name" in err ? String(err.name) : "";
-  if (name === "NotAllowedError" || name === "SecurityError") {
-    return "k:micBlocked";
-  }
-  if (name === "NotFoundError") return "k:micMissing";
+  if (name === "NotAllowedError" || name === "SecurityError") return "k:micBlocked";
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "k:micMissing";
+  if (name === "NotSupportedError") return "k:micUnsupported";
   return "k:micFail";
 }
 
