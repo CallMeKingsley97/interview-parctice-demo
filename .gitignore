@@ -16,5 +16,7 @@
 
 .codegraph/
 
-
+# Versioned planning documents under docs/.
+!docs/
+!docs/**
 
