@@ -6,15 +6,7 @@
 
 ## 1. 页面形态
 
-单页随 Java 后端静态资源打开，默认 `http://localhost:9090/`。文件建议为：
-
-```text
-index.html
-pcm-worklet.js
-interview-client.js
-```
-
-四屏固定为：录入 → 检查 → 面试 → 简化 review。浏览器只连接后端，不拼提示词、不保存模型地址或凭据。
+React + Vite 单页应用，构建产物由 nginx 托管，默认 `http://localhost:9090/`。`pcm-worklet.js` 必须作为独立静态资源放在 `public/`，不进入 bundle。四屏固定为：录入 → 检查 → 面试 → 简化 review。浏览器只连接后端，不拼提示词、不保存模型地址或凭据。目录结构见 [`demo-architecture.md`](./demo-architecture.md)。
 
 ## 2. 四屏职责
 

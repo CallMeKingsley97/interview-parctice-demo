@@ -1,22 +1,28 @@
-# CodeGraph data files — local to each machine, not for committing.
-# Ignore everything in .codegraph/ except this file itself, so transient
-# files (the database, daemon.pid, sockets, logs) never show up in git.
-*
-!.gitignore
-
+# 本仓库只纳入源码、配置和规划文档；工具与本地数据目录不入库。
 .idea/
-
 .devflow/
-
 .codex/
-
 .claude/
-
 .agents/
-
 .codegraph/
 
-# Versioned planning documents under docs/.
+# 构建产物与本地运行数据
+out/
+target/
+build/
+dist/
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.env
+data/
+
+# 版本化规划文档
 !docs/
 !docs/**
+
+# Static interview client.
+!frontend/
+!frontend/**
 
