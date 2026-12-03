@@ -7,10 +7,16 @@ import type { MessageKey } from "../../i18n/messages";
 import { phaseCopy } from "../../state/reduce";
 import { useSession } from "../../state/session";
 
-const TYPE_KEY: Record<string, MessageKey> = {
-  INTRODUCTORY: "introductory",
-  BEHAVIOURAL: "behavioural",
-  TECHNICAL: "technical",
+const STAGE_TITLE: Record<string, MessageKey> = {
+  INTRODUCTORY: "stageIntroductory",
+  BEHAVIOURAL: "stageBehavioural",
+  TECHNICAL: "stageTechnical",
+};
+
+const STAGE_NOTE: Record<string, MessageKey> = {
+  INTRODUCTORY: "stageIntroductoryNote",
+  BEHAVIOURAL: "stageBehaviouralNote",
+  TECHNICAL: "stageTechnicalNote",
 };
 
 function formatClock(ms: number) {
@@ -25,9 +31,33 @@ export function InterviewScreen() {
   const [now, setNow] = useState(Date.now());
   const [confirming, setConfirming] = useState(false);
   const phase = phaseCopy(state);
-  const typeLabel = TYPE_KEY[phase.questionType] ? t(TYPE_KEY[phase.questionType]) : "";
-  const progress = phase.kind === "opening" ? t("opening") : phase.kind === "closing" ? t("closing") : phase.slotNo && phase.totalSlots ? t("questionOf", { slot: phase.slotNo, total: phase.totalSlots }) : "";
-  const phaseLabel = phase.kind === "clarification" ? t("clarifying") : phase.kind === "followUp" ? (typeLabel ? t("followTyped", { type: typeLabel }) : t("followUp")) : phase.kind === "question" ? typeLabel : "";
+  const stageName = STAGE_TITLE[phase.questionType] ? t(STAGE_TITLE[phase.questionType]) : "";
+  const stageNote = STAGE_NOTE[phase.questionType] ? t(STAGE_NOTE[phase.questionType]) : "";
+  let progressTitle = stageName;
+  let progressNote = stageNote;
+  if (phase.kind === "opening") {
+    progressTitle = t("opening");
+    progressNote = t("stageOpeningNote");
+  } else if (phase.kind === "closing") {
+    progressTitle = t("closing");
+    progressNote = t("stageClosingNote");
+  } else if (phase.kind === "clarification") {
+    progressTitle = stageName || t("clarifying");
+    progressNote = t("stageClarifyNote");
+  } else if (phase.kind === "followUp") {
+    progressTitle = stageName || t("followUp");
+    progressNote = t("stageFollowNote");
+  } else if (!phase.slotNo) {
+    progressTitle = t("stageSoon");
+    progressNote = t("stageSoonNote");
+  }
+  const progressTotal = phase.totalSlots;
+  const progressSlot = phase.kind === "closing" ? progressTotal : phase.kind === "opening" || !phase.slotNo ? 0 : phase.slotNo;
+  const progressRatio = progressTotal > 0 ? Math.min(1, progressSlot / progressTotal) : phase.kind === "closing" ? 1 : 0;
+  const progressCount = progressTotal > 0 && phase.kind !== "opening" && (phase.kind === "closing" || phase.slotNo > 0)
+    ? t("slotCount", { slot: progressSlot, total: progressTotal })
+    : "";
+  const progressText = [progressTitle, progressNote, progressCount].filter(Boolean).join(" ");
   const left = state.startedAt != null && state.durationMs != null ? Math.max(0, state.startedAt + state.durationMs - now) : null;
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -87,8 +117,23 @@ export function InterviewScreen() {
               <span>{left == null ? "" : formatClock(left)}</span>
             </div>
           </div>
-          <p className="meta-line">{progress}</p>
-          <p className="meta-line">{phaseLabel}</p>
+          <div className="interview-progress">
+            <div className="progress-top">
+              <p className="progress-stage">{progressTitle}</p>
+              {progressCount && <p className="progress-count">{progressCount}</p>}
+            </div>
+            <p className="progress-note">{progressNote}</p>
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={progressTotal || 1}
+              aria-valuenow={progressSlot}
+              aria-label={progressText}
+            >
+              <span style={{ transform: `scaleX(${progressRatio})` }} />
+            </div>
+          </div>
           {state.speechModeReason === "fallback" && <p className="fallback-line">{t("switched")}</p>}
         </div>
       </header>

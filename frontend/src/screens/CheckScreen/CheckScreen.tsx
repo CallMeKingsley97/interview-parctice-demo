@@ -11,7 +11,7 @@ export function CheckScreen() {
     : state.form.jobTitle.trim();
   let gate = "";
   if (state.planStatus !== "READY") gate = state.planStatus === "FAILED" ? t("planFail") : t("questionsWaiting");
-  else if (!state.deviceId) gate = t("chooseMic");
+  else if (!state.deviceId) gate = state.mics.length === 0 ? (state.micsLoaded ? t("allowMicHelp") : t("findingMic")) : t("chooseMic");
   else if (state.micPassedDeviceId !== state.deviceId) gate = t("checkMicGate");
   const planCopy = state.planStatus === "READY"
     ? t("questionsReady")
@@ -34,13 +34,21 @@ export function CheckScreen() {
         {!state.form.resumeText.trim() && <p className="help">{t("noResume")}</p>}
         <div className="panel">
           <h2>{t("microphone")}</h2>
-          <label htmlFor="mic-select">{t("device")}</label>
-          <select id="mic-select" className="field" value={state.deviceId} onChange={(event) => actions.setDevice(event.target.value)}>
-            {state.mics.length === 0 && <option value="">{t("noMic")}</option>}
-            {state.mics.map((mic) => <option key={mic.id || mic.label} value={mic.id}>{mic.label}</option>)}
-          </select>
+          <label htmlFor={state.mics.length > 0 ? "mic-select" : "mic-allow"}>{t("device")}</label>
+          {state.mics.length > 0 ? (
+            <select id="mic-select" className="field" value={state.deviceId} onChange={(event) => actions.setDevice(event.target.value)}>
+              {state.mics.map((mic) => <option key={mic.id} value={mic.id}>{mic.label}</option>)}
+            </select>
+          ) : state.micsLoaded ? (
+            <>
+              <p className="help">{t("allowMicHelp")}</p>
+              <button id="mic-allow" type="button" className="btn btn-upload" onClick={() => void actions.allowMic()}>{t("allowMic")}</button>
+            </>
+          ) : (
+            <p id="mic-allow" className="help">{t("findingMic")}</p>
+          )}
           <div className="meter" aria-hidden="true"><span style={{ transform: `scaleX(${state.micLevel})` }} /></div>
-          <button type="button" className="btn btn-upload" disabled={state.checking} onClick={() => void actions.checkMic()}>
+          <button type="button" className="btn btn-upload" disabled={state.checking || !state.deviceId} onClick={() => void actions.checkMic()}>
             {state.checking ? t("checking") : t("checkMic")}
           </button>
           <p className="help" role="status">{copy(state.micMessage)}</p>

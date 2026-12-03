@@ -281,7 +281,42 @@ select.field {
 
 .live-company { color: #8a8a90; margin-top: 2px; }
 
-.stage-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.stage-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+
+.interview-progress {
+  width: min(248px, 42vw);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  text-align: left;
+}
+
+.progress-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+
+.progress-stage { font-size: 0.95rem; font-weight: 700; letter-spacing: -0.02em; }
+
+.progress-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-note { color: var(--muted); font-size: 0.82rem; line-height: 1.4; }
+
+.progress-track { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; }
+
+.progress-track > span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 240ms ease;
+}
 
 .timer-row { display: flex; align-items: center; gap: 8px; }
 
@@ -323,7 +358,11 @@ select.field {
   inset: 0;
   overflow: hidden;
   border-radius: 50%;
-  background: #fffef5;
+  background: #fff4dc;
+  box-shadow:
+    inset 0 0 0 1px rgba(242, 186, 96, 0.7),
+    0 10px 22px rgba(214, 154, 52, 0.14);
+  transition: transform 0.55s ease;
 }
 
 .orb-tide {
@@ -332,6 +371,36 @@ select.field {
   width: 100%;
   height: 240%;
   top: 18%;
+  transition: top 0.55s ease;
+}
+
+.orb-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.55s ease;
+}
+
+.orb-sheen span {
+  position: absolute;
+  left: -20%;
+  top: -20%;
+  width: 140%;
+  height: 140%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 214deg,
+    rgba(255, 236, 190, 0.2) 250deg,
+    rgba(255, 252, 246, 0.96) 292deg,
+    rgba(255, 176, 64, 0.55) 326deg,
+    transparent 360deg
+  );
+  filter: blur(7px);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 22%, #000 46%, #000 64%, transparent 80%);
+  mask-image: radial-gradient(circle, transparent 0 22%, #000 46%, #000 64%, transparent 80%);
 }
 
 .orb-drift {
@@ -340,7 +409,7 @@ select.field {
   top: 0;
   width: 200%;
   height: 100%;
-  animation: orb-drift 8.6s linear infinite;
+  animation: orb-drift 6.6s linear infinite;
 }
 
 .orb-drift-wash { animation-duration: 11.4s; animation-direction: reverse; }
@@ -359,11 +428,17 @@ select.field {
 
 .orb-band { width: 100%; height: 100%; display: block; }
 
-.orb[data-state="listening"] { box-shadow: 0 0 0 12px rgba(255, 90, 31, 0.12); }
+.orb[data-state="listening"] .orb-disc { animation: orb-breath 3.2s ease-in-out infinite; }
 
-.orb[data-state="thinking"] .orb-disc { filter: saturate(0.28) brightness(1.08); transform: scale(0.94); }
+.orb[data-state="thinking"] .orb-disc { transform: scale(0.96); }
 
-.orb[data-state="speaking"] .orb-tide { animation: tide-rise 9.4s linear infinite; }
+.orb[data-state="thinking"] .orb-tide { top: -6%; }
+
+.orb[data-state="thinking"] .orb-sheen { opacity: 1; }
+
+.orb[data-state="thinking"] .orb-sheen span { animation: orb-swirl 9s linear infinite; }
+
+.orb[data-state="speaking"] .orb-tide { animation: tide-rise 3.4s linear infinite; }
 
 .orb[data-state="speaking"] .orb-drift-foam { animation-duration: 3.4s; }
 
@@ -409,6 +484,15 @@ select.field {
 @keyframes ripple {
   from { transform: scale(1); opacity: 0.65; }
   to { transform: scale(1.42); opacity: 0; }
+}
+
+@keyframes orb-breath {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.032); }
+}
+
+@keyframes orb-swirl {
+  to { transform: rotate(1turn); }
 }
 
 .transcript-wrap { position: relative; width: min(40rem, 100%); }
@@ -638,12 +722,19 @@ body:has(dialog.confirm[open])::before {
   .btn-primary { width: 100%; }
 }
 
+@media (max-width: 640px) {
+  .stage-head { flex-direction: column; }
+  .stage-meta { align-items: stretch; width: 100%; }
+  .interview-progress { width: 100%; }
+  .timer-row { justify-content: flex-end; }
+}
+
 @media (max-height: 760px) {
   .stage-main { justify-content: flex-start; }
   .orb { width: 132px; height: 132px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
   .orb[data-state="speaking"] { box-shadow: 0 0 0 10px rgba(255, 90, 31, 0.28); }
 }

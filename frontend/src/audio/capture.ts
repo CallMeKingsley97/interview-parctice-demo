@@ -1,3 +1,5 @@
+import { openMicrophoneConstraint } from "./micCheck";
+
 export async function startCapture(
   ctx: AudioContext,
   deviceId: string,
@@ -5,7 +7,7 @@ export async function startCapture(
 ): Promise<{ stream: MediaStream; stop: () => void }> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
-      deviceId: deviceId ? { exact: deviceId } : undefined,
+      ...openMicrophoneConstraint(deviceId),
       channelCount: 1,
       echoCancellation: true,
       noiseSuppression: true,

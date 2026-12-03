@@ -3,7 +3,7 @@ import { withTicket } from "../api/client";
 import { createSession, endSession, getReport, getSession, parseDocument, retryPlan, startSession } from "../api/endpoints";
 import { ApiError, type QuestionType, type Report, type ServerEvent, type SpeechMode } from "../api/types";
 import { startCapture } from "../audio/capture";
-import { listMicrophones, runMicCheck } from "../audio/micCheck";
+import { labelsHidden, listMicrophones, preferredMicrophoneId, runMicCheck, unlockMicrophones } from "../audio/micCheck";
 import { PlayerQueue } from "../audio/player";
 import { SAMPLE_CASES } from "../features/setup/presets";
 import { withPreview, type PreviewPage } from "./preview";
@@ -33,6 +33,7 @@ export type AppState = LiveState & {
   audioTicket: string;
   deviceId: string;
   mics: { id: string; label: string }[];
+  micsLoaded: boolean;
   micPassedDeviceId: string | null;
   micMessage: string;
   micLevel: number;
@@ -72,6 +73,7 @@ function initialState(): AppState {
     audioTicket: "",
     deviceId: "",
     mics: [],
+    micsLoaded: false,
     micPassedDeviceId: null,
     micMessage: "",
     micLevel: 0,
@@ -93,6 +95,7 @@ type SessionActions = {
   parseFile: (target: "jd" | "resume", file: File) => Promise<void>;
   submit: () => Promise<void>;
   setDevice: (id: string) => void;
+  allowMic: () => Promise<void>;
   checkMic: () => Promise<void>;
   retry: () => Promise<void>;
   editJob: () => void;
@@ -128,6 +131,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const clientSeq = useRef(0);
   const pingTimer = useRef(0);
   const micRun = useRef(0);
+  const micTicket = useRef(0);
+  const unlockingMic = useRef(false);
   const voicedMs = useRef(0);
   const bargeFor = useRef<string | null>(null);
   const closingSpoken = useRef(false);
@@ -384,14 +389,87 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [state.screen, state.sessionId]);
 
-  async function refreshMics(preferred = "") {
-    const devices = await listMicrophones();
+  function storeMics(devices: MediaDeviceInfo[], preferred = "", notice = "") {
     const mics = devices.map((device, index) => ({ id: device.deviceId, label: device.label || `Microphone ${index + 1}` }));
     setState((current) => {
-      const deviceId = mics.some((mic) => mic.id === preferred) ? preferred : mics.some((mic) => mic.id === current.deviceId) ? current.deviceId : mics[0]?.id || "";
-      return { ...current, mics, deviceId };
+      if (current.screen !== "check") return current;
+      const deviceId = preferredMicrophoneId(mics.map((mic) => mic.id), preferred, current.deviceId);
+      const passed = current.micPassedDeviceId === deviceId ? current.micPassedDeviceId : null;
+      const named = devices.some((device) => device.label);
+      let micMessage = notice || current.micMessage;
+      if (!passed && current.micPassedDeviceId) micMessage = "k:checkThisMic";
+      if (named && (micMessage === "k:micBlocked" || micMessage === "k:micMissing" || micMessage === "k:micFail")) micMessage = "";
+      return { ...current, mics, deviceId, micsLoaded: true, micPassedDeviceId: passed, micMessage };
     });
   }
+
+  async function microphoneDenied() {
+    if (!navigator.permissions?.query) return false;
+    try {
+      const status = await navigator.permissions.query({ name: "microphone" as PermissionName });
+      return status.state === "denied";
+    } catch {
+      return false;
+    }
+  }
+
+  async function loadMics(preferred = "", mode: "list" | "ensure" | "ask" = "list") {
+    const ticket = micTicket.current + 1;
+    micTicket.current = ticket;
+    try {
+      let devices = mode === "ask" ? [] : await listMicrophones();
+      if (micTicket.current !== ticket) return;
+      let notice = "";
+      const shouldUnlock = mode === "ask" || (mode === "ensure" && labelsHidden(devices));
+      if (shouldUnlock) {
+        if (mode !== "ask" && await microphoneDenied()) {
+          notice = "k:micBlocked";
+        } else {
+          notice = await unlockMicrophones();
+          if (micTicket.current !== ticket) return;
+          devices = await listMicrophones();
+          if (micTicket.current !== ticket) return;
+          if (!notice && labelsHidden(devices)) {
+            await new Promise((resolve) => window.setTimeout(resolve, 200));
+            if (micTicket.current !== ticket) return;
+            devices = await listMicrophones();
+            if (micTicket.current !== ticket) return;
+          }
+          if (!labelsHidden(devices)) notice = "";
+          // A prompt opened from page load can be rejected before the user sees it. The allow button retries from a click.
+          else if (mode === "ensure" && notice === "k:micBlocked") notice = "";
+        }
+      }
+      if (micTicket.current !== ticket) return;
+      storeMics(devices, preferred, notice);
+    } catch {
+      if (micTicket.current !== ticket) return;
+      storeMics([], preferred, "k:micFail");
+    }
+  }
+
+  const loadMicsRef = useRef(loadMics);
+  loadMicsRef.current = loadMics;
+
+  useEffect(() => {
+    if (state.screen !== "check") return;
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")) return;
+    let active = true;
+    const onChange = () => {
+      if (active && !unlockingMic.current) void loadMicsRef.current();
+    };
+    navigator.mediaDevices?.addEventListener("devicechange", onChange);
+    unlockingMic.current = true;
+    void loadMicsRef.current("", "ensure").finally(() => {
+      if (active) unlockingMic.current = false;
+    });
+    return () => {
+      active = false;
+      micTicket.current += 1;
+      unlockingMic.current = false;
+      navigator.mediaDevices?.removeEventListener("devicechange", onChange);
+    };
+  }, [state.screen]);
 
   const actions = useMemo<SessionActions>(() => ({
     setField(key, value) {
@@ -498,9 +576,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           banner: "",
         }));
         openEvents(data.connections.eventsUrl, data.tickets.eventsTicket);
-        void refreshMics();
       } catch (err) {
         patch({ submitting: false, banner: err instanceof ApiError ? err.message : "k:createFail" });
+      }
+    },
+    async allowMic() {
+      unlockingMic.current = true;
+      try {
+        await loadMicsRef.current("", "ask");
+      } finally {
+        unlockingMic.current = false;
       }
     },
     setDevice(id) {
@@ -518,7 +603,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       patch({ checking: true, micMessage: "k:listeningNow" });
       const result = await runMicCheck(stateRef.current.deviceId, (level) => patch({ micLevel: Math.min(1, level * 4) }), () => micRun.current !== run);
       if (micRun.current !== run) return;
-      await refreshMics(result.deviceId);
+      await loadMicsRef.current(result.deviceId);
       patch({
         checking: false,
         micLevel: 0,

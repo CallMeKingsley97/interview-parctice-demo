@@ -61,6 +61,7 @@ export function Orb({ state }: { state: string }) {
             );
           })}
         </div>
+        <div className="orb-sheen" aria-hidden="true"><span /></div>
       </div>
       <p className="visually-hidden">{label}</p>
     </div>

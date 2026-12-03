@@ -1,7 +1,48 @@
+const GENERIC_INPUTS = new Set(["default", "communications"]);
+
+export function preferredMicrophoneId(ids: string[], preferred = "", current = ""): string {
+  if (preferred && ids.includes(preferred)) return preferred;
+  if (current && ids.includes(current)) return current;
+  if (ids.includes("default")) return "default";
+  return ids.find((id) => id && !GENERIC_INPUTS.has(id)) || ids[0] || "";
+}
+
+async function audioInputs(): Promise<MediaDeviceInfo[]> {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices.filter((device) => device.kind === "audioinput" && device.deviceId);
+}
+
 export async function listMicrophones(): Promise<MediaDeviceInfo[]> {
   if (!navigator.mediaDevices?.enumerateDevices) return [];
-  const devices = await navigator.mediaDevices.enumerateDevices();
-  return devices.filter((device) => device.kind === "audioinput");
+  const first = await audioInputs();
+  if (first.length > 0) return first;
+  // The first enumeration on a fresh page can return nothing until the browser finishes asking the OS.
+  await new Promise((resolve) => window.setTimeout(resolve, 200));
+  return audioInputs();
+}
+
+export function labelsHidden(devices: MediaDeviceInfo[]): boolean {
+  return devices.length === 0 || devices.every((device) => !device.label);
+}
+
+// Opens the default microphone so the browser will reveal device names, then releases it.
+export async function unlockMicrophones(): Promise<string> {
+  if (!navigator.mediaDevices?.getUserMedia) return "k:micFail";
+  let stream: MediaStream | null = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    return "";
+  } catch (err) {
+    return micErrorText(err);
+  } finally {
+    stream?.getTracks().forEach((track) => track.stop());
+  }
+}
+
+export function openMicrophoneConstraint(deviceId: string): MediaTrackConstraints {
+  if (!deviceId || GENERIC_INPUTS.has(deviceId)) return {};
+  // `exact` rejects Chrome's "default" id and any id captured before permission existed.
+  return { deviceId: { ideal: deviceId } };
 }
 
 export function micErrorText(err: unknown): string {
@@ -22,8 +63,9 @@ export async function runMicCheck(
   let ctx: AudioContext | null = null;
   let timer = 0;
   try {
+    const audio = openMicrophoneConstraint(deviceId);
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      audio: Object.keys(audio).length ? audio : true,
       video: false,
     });
     if (cancelled()) return { ok: false, deviceId, message: "" };
