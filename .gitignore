@@ -18,6 +18,9 @@ __pycache__/
 .env
 data/
 
+# devflow 运行态与产物（含本机绝对路径），不入库
+artifacts/
+
 # 版本化规划文档
 !docs/
 !docs/**
