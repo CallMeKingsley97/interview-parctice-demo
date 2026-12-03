@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "question": {
+      "type": "string",
+      "minLength": 1
+    },
+    "finalText": {
+      "type": "string",
+      "minLength": 1
+    },
+    "context": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "candidateBrief": {
+              "type": "string"
+            },
+            "roleSummary": {
+              "type": "string"
+            },
+            "previousAnswerSummary": {
+              "type": "string"
+            },
+            "slotNo": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "focus": {
+              "type": "string"
+            },
+            "competency": {
+              "type": "string"
+            }
+          },
+          "required": []
+        }
+      ]
+    }
+  },
+  "required": [
+    "question",
+    "finalText"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://demo.local/agent/v1/clarify.request.json"
+}

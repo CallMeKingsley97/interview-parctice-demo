@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "minuteMark": {
+      "enum": [
+        5,
+        10,
+        15
+      ]
+    },
+    "mediaType": {
+      "enum": [
+        "image/jpeg",
+        "image/png"
+      ]
+    },
+    "imageBase64": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "minuteMark",
+    "mediaType",
+    "imageBase64"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://demo.local/agent/v1/snapshot.request.json"
+}

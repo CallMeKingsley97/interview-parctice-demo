@@ -1,0 +1,38 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "classification": {
+      "enum": [
+        "ANSWER",
+        "CLARIFICATION"
+      ]
+    },
+    "followDecision": {
+      "enum": [
+        "FOLLOW",
+        "NEXT"
+      ]
+    },
+    "gap": {
+      "enum": [
+        "ACTION",
+        "OUTCOME",
+        "EXAMPLE",
+        "OFF_TARGET",
+        "NONE"
+      ]
+    },
+    "quote": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "classification",
+    "followDecision",
+    "gap",
+    "quote"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://demo.local/agent/v1/classify.response.json"
+}

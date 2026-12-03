@@ -2,6 +2,8 @@
 
 Vite + TypeScript。四屏：录入、检查、面试、review。浏览器只连接后端。
 
+四屏交互、文案和设计图取舍：[`docs/demo-frontend-implementation-plan.md`](../docs/demo-frontend-implementation-plan.md)。字段以实现合同第 5、6、8、11 节为准。
+
 ```text
 src/
 ├── screens/       # 四个页面

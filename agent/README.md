@@ -1,6 +1,6 @@
 # agent · Python 模型服务
 
-FastAPI，无状态，仅内网被 backend 调用。不写库、不重试、不判断业务终态。
+FastAPI，无状态，仅内网被 backend 调用。不写库、不重试、不判断业务终态。识别和合成留在 Java 的 B1/B2 通道，不经过本服务。
 
 ```text
 app/
@@ -13,6 +13,52 @@ app/
 └── llm/           # JSON mode、超时、结构化错误
 ```
 
-启动：`uv run uvicorn app.main:app --port 8000`（内网）。
+## 路由
+
+| 方法 | 路径 | 任务 |
+|---|---|---|
+| GET | `/healthz` | 健康检查 |
+| POST | `/v1/plan` | 写计划 |
+| POST | `/v1/dialogue/classify` | 分类 |
+| POST | `/v1/dialogue/clarify` | 澄清 |
+| POST | `/v1/dialogue/follow-up` | 追问 |
+| POST | `/v1/summary/section` | 回答小节 |
+| POST | `/v1/summary/snapshot` | 截图分析 |
+| POST | `/v1/summary/rollup` | 小节汇总 |
+| POST | `/v1/report` | 简化评分 |
+
+成功响应的 JSON 就是合同第 7 节的任务输出，并带 `X-Request-Id`。失败响应：
+
+```json
+{
+  "requestId": "req_...",
+  "error": { "code": "INVALID_MODEL_OUTPUT", "message": "...", "retryable": true, "details": {} }
+}
+```
+
+`INVALID_ARGUMENT` 不可重试。`MODEL_TIMEOUT`、`INVALID_MODEL_OUTPUT`、`MODEL_UNAVAILABLE`、`INTERNAL_ERROR` 可重试，但本服务只调用模型一次。
+
+## 配置
+
+业务题量、静音和重试次数不在这里。只配置模型传输：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `AGENT_LLM_PROVIDER` | `openai` | `openai` 或 `azure` |
+| `AGENT_LLM_BASE_URL` | `https://api.openai.com/v1` | Azure 时填资源根地址 |
+| `AGENT_LLM_API_KEY` | 空 | 空则调用返回 `MODEL_UNAVAILABLE` |
+| `AGENT_LLM_MODEL` | 空 | Azure 时是 deployment 名 |
+| `AGENT_LLM_API_VERSION` | `2024-10-21` | 仅 Azure |
+| `AGENT_LLM_TIMEOUT_SECONDS` | `60` | 单次调用的传输超时 |
+| `AGENT_LLM_MAX_CONCURRENCY` | `4` | 同时在飞的模型调用数 |
+| `AGENT_LLM_TEMPERATURE` | `0` | 设为空字符串则不传 temperature |
+
+## 启动
+
+```bash
+uv run uvicorn app.main:app --port 8000
+uv run pytest
+```
+
 `tests/contract/` 用 `contracts/agent/v1` 校验输出形状；Java 侧 DTO 测试用同一份 schema。
 职责边界见 `docs/demo-architecture.md` 第 2.1 节。
