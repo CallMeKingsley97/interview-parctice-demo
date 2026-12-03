@@ -22,5 +22,7 @@ data/
 !docs/
 !docs/**
 
-# devflow 运行态与产物（含本机绝对路径），不入库
-artifacts/
+# Static interview client.
+!frontend/
+!frontend/**
+
