@@ -19,6 +19,9 @@ import java.util.concurrent.TimeUnit;
  */
 public class AzureRealtimeWebSocketClient {
 
+    // 与 RealtimeSpeechChannel 等待 WebSocket 建连的 5s 对齐；不复用 agent 的短连接超时。
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+
     private final InterviewProperties properties;
     private final JsonCodec jsonCodec;
     private final HttpClient httpClient;
@@ -28,7 +31,7 @@ public class AzureRealtimeWebSocketClient {
         this.properties = properties;
         this.jsonCodec = jsonCodec;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(properties.agent().connectTimeoutMs()))
+                .connectTimeout(CONNECT_TIMEOUT)
                 .build();
     }
 
@@ -45,16 +48,15 @@ public class AzureRealtimeWebSocketClient {
             return CompletableFuture.failedFuture(unavailable("Azure Realtime is not configured"));
         }
         URI uri = buildUri(realtime);
-        CompletableFuture<WebSocket> future = httpClient.newWebSocketBuilder()
+        // thenApply 保证调用方 future.get() 成功返回时 webSocket 一定已赋值。
+        return httpClient.newWebSocketBuilder()
                 .header("api-key", realtime.apiKey())
-                .connectTimeout(Duration.ofMillis(properties.agent().connectTimeoutMs()))
-                .buildAsync(uri, listener);
-        future.whenComplete((socket, error) -> {
-            if (error == null) {
-                this.webSocket = socket;
-            }
-        });
-        return future;
+                .connectTimeout(CONNECT_TIMEOUT)
+                .buildAsync(uri, listener)
+                .thenApply(socket -> {
+                    this.webSocket = socket;
+                    return socket;
+                });
     }
 
     /**
