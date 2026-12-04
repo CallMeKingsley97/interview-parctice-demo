@@ -195,7 +195,7 @@ class AgentClientContractTest {
 
     @Test
     void planTimeoutUsesPlanTimeoutNotDialogueTimeout() {
-        // 计划超时 3000ms、对话 500ms：延迟 800ms 的计划应成功。
+        // 计划超时 10000ms、对话 500ms：延迟 800ms 的计划应成功。
         server.stubFor(any(urlEqualTo("/internal/v1/plan"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withFixedDelay(800).withBody(PLAN_JSON)));

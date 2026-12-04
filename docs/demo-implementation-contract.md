@@ -1,6 +1,6 @@
 # Demo 统一实现合同：前端、后端与 Agent
 
-> 版本：v1.3（2026-12-03）
+> 版本：v1.5（2026-12-04）
 > 状态：唯一实现真相（implementation contract）
 > 适用范围：模拟面试 demo 的前端、Java 后端、Agent 调用与联调
 >
@@ -79,7 +79,7 @@ DocumentParseStatus = SUCCESS | FAILED
 |---|---:|---|
 | `interview.plan.question-count` | `4` | 否；15 分钟这场的主问题数。页面用服务端给出的 `totalSlots`，不得写死 |
 | `interview.answer.silence-ms` | `5000` | 否；实际值写入本场诊断信息 |
-| `interview.plan.timeout-ms` | `3000` | 是超时行为；具体网络预算可调 |
+| `interview.plan.timeout-ms` | `10000` | 是超时行为；具体网络预算可调 |
 | `interview.plan.max-retries` | `3` | 是；表示首次调用失败后最多重试三次 |
 | `interview.document.max-bytes` | `5242880` | 否；上传超限必须拒绝 |
 | `interview.document.max-chars` | `20000` | 否；解析结果超限返回 `truncated=true` |
@@ -438,7 +438,7 @@ Agent 调用由后端发起并设置业务超时预算与重试次数；模型�
 
 内部传输固定为后端调用 Agent 服务的 `POST /internal/v1/{plan|classify|clarify|follow-up|section-summary|snapshot-analysis|section-rollup|report}`；请求体和响应体分别对应本节各任务的输入与输出。路径属 backend↔agent 内部实现，不改变本节 JSON schema。
 
-Agent 单次模型调用必须在后端读超时之内返回。默认留出 500ms：写计划、分类、澄清、追问对应 `3000ms`，回答小节、截图分析、小节汇总对应 `8000ms`，评分对应 `15000ms`。
+Agent 单次模型调用必须在后端读超时之内返回，且至少留出 1000ms 让 Agent 返回结构化错误，而不是被后端掐线。默认：写计划 `10000ms`（Agent `9s`），分类、澄清、追问 `12000ms`（Agent `10.5s`），回答小节、截图分析、小节汇总 `15000ms`（Agent `13.5s`），评分 `25000ms`（Agent `23s`）。后端读超时必须始终大于 Agent 内部模型超时。
 
 一场面试点名下面 10 个任务。值得追问的判断放在「分类」的返回值里。小节、截图分析和汇总结论不进入对话，也不新开第 11 个对话分支。B1/B2 只换识别和合成的通道。`INVALID_JOB` 和没有回答时的 `EMPTY` 报告不调用评分。
 
@@ -684,3 +684,4 @@ S0 的“通不通”是人工运行结果；S5 的“已实现”是代码和�
 - `v1.2`：收口前端行为，不新增路由。简历随第 5.3 节一次提交；开始前修改等于新建一场；麦克风不是暂停；截图时刻用第 3.2 节默认的 5、10、15；票据不续签；报告失败不设重试路由。屏上文案见前端方案。
 - `v1.3`：面试屏保留本场对话。文字整句追加，放在限高区域里滚动；视口贴底时跟随新内容，离开底部时显示回到底部。不逐字输出。打断仍只停未播完的音频。
 - `v1.4`：Agent 入参与后端 DTO 对齐。澄清和追问使用 `answerText`；回答小节使用字符串 `answerText`；截图使用 `mimeType`。模型超时落在后端读超时之内。
+- `v1.5`：放宽 Agent 链路超时。后端 `interview.plan.timeout-ms` 3000→10000，`dialogue-read-timeout-ms` 3000→12000，`summary-read-timeout-ms` 8000→15000，`report-read-timeout-ms` 15000→25000；Agent 内部模型超时对应改为 9s / 10.5s / 13.5s / 23s。原因是实测模型单次往返 ≥2.6s，原 2.5s 预算在模型返回前就触发，后端 3.0s 又比 Agent 只多 0.5s，Agent 来不及返回结构化错误就被掐线，最终被重试 3 次打成 `PLAN_FAILED`。层级要求：后端读超时 > Agent 内部超时，留 ≥1000ms 余量。

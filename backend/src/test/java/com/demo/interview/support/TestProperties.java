@@ -17,7 +17,7 @@ public final class TestProperties {
     /** 合同 3.2 默认值 + application.yml 内部配置。 */
     public static InterviewProperties defaults() {
         return new InterviewProperties(
-                new InterviewProperties.Plan(4, 3000, 3, 4, 8, 32),
+                new InterviewProperties.Plan(4, 10000, 3, 4, 8, 32),
                 new InterviewProperties.Answer(5000),
                 new InterviewProperties.Document(5242880, 20000),
                 new InterviewProperties.Speech(SpeechMode.B1, true, true, 8, 16, 128),
@@ -29,7 +29,7 @@ public final class TestProperties {
                 new InterviewProperties.Conversation(32, 64, 256, 16),
                 new InterviewProperties.Ws(256, 256, 90000, 60000),
                 new InterviewProperties.Agent("http://localhost:8000", 500,
-                        3000, 8000, 15000, 1, 64, ""),
+                        12000, 15000, 25000, 1, 64, ""),
                 new InterviewProperties.Azure(
                         new InterviewProperties.Azure.Speech("", ""),
                         new InterviewProperties.Azure.Realtime("", "", "", "")),

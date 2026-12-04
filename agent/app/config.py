@@ -25,15 +25,18 @@ class Settings(BaseSettings):
     llm_max_concurrency: int = 4
     llm_provider: Literal["openai", "azure"] = "openai"
     llm_api_version: str = "2024-10-21"
-    # Stay inside the backend read budgets in application.yml, leaving 500ms
-    # for this process to return before the Java client aborts the socket.
-    # plan / dialogue: interview.plan.timeout-ms and dialogue-read-timeout-ms = 3000
-    # summary: summary-read-timeout-ms = 8000
-    # report: report-read-timeout-ms = 15000
-    llm_timeout_plan_seconds: float = 2.5
-    llm_timeout_dialogue_seconds: float = 2.5
-    llm_timeout_summary_seconds: float = 7.5
-    llm_timeout_report_seconds: float = 14.5
+    # Stay inside the backend read budgets in application.yml, leaving at least
+    # 1000-1500ms for this process to return a structured error before the Java
+    # client aborts the socket. The model round trip is usually 2.6s or more,
+    # so the old 2.5s budget fired before the model could answer.
+    # plan: interview.plan.timeout-ms = 10000
+    # dialogue: dialogue-read-timeout-ms = 12000
+    # summary: summary-read-timeout-ms = 15000
+    # report: report-read-timeout-ms = 25000
+    llm_timeout_plan_seconds: float = 9.0
+    llm_timeout_dialogue_seconds: float = 10.5
+    llm_timeout_summary_seconds: float = 13.5
+    llm_timeout_report_seconds: float = 23.0
     llm_temperature: float | None = 0
 
     @field_validator("llm_temperature", mode="before")
