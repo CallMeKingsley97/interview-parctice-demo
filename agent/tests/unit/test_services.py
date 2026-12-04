@@ -2,13 +2,23 @@ import pytest
 
 from app.errors import InvalidModelOutput
 from app.prompts import PROMPT_NAMES, load_prompt
-from app.schemas.contract import PlanRequest, RollupRequest, ScoreRequest, SectionRequest
+from app.schemas.contract import (
+    ClassifyRequest,
+    ClassifyResponse,
+    PlanRequest,
+    RollupRequest,
+    ScoreRequest,
+    SectionRequest,
+)
+from app.services.classify import classify_turn
 from app.services.plan import write_plan
 from app.services.rollup import write_rollup
 from app.services.score import write_score
 from app.services.section import write_section
 from tests.conftest import FakeLlm
 from tests.examples import (
+    CLASSIFY_REQUEST,
+    CLASSIFY_RESPONSE,
     PLAN_REQUEST,
     PLAN_RESPONSE,
     ROLLUP_REQUEST,
@@ -22,6 +32,61 @@ def test_exactly_eight_prompts() -> None:
     assert len(PROMPT_NAMES) == 8
     for name in PROMPT_NAMES:
         assert "JSON" in load_prompt(name)
+
+
+def test_classify_prompt_maps_noise_to_clarification() -> None:
+    # 回归：模型曾对噪声转写输出枚举外的分类值，导致 502 与 "Classification failed"。
+    prompt = load_prompt("classify")
+    assert "background noise" in prompt
+    assert "Never return any other value" in prompt
+
+
+def test_classify_response_coerces_out_of_enum_values() -> None:
+    coerced = ClassifyResponse.model_validate(
+        {"classification": "NOISE", "followDecision": "NEXT", "gap": "NONE", "quote": ""}
+    )
+    assert coerced.classification == "CLARIFICATION"
+    assert (coerced.followDecision, coerced.gap, coerced.quote) == ("NEXT", "NONE", "")
+
+
+def test_classify_response_clears_follow_up_fields_on_clarification() -> None:
+    coerced = ClassifyResponse.model_validate(
+        {
+            "classification": "CLARIFICATION",
+            "followDecision": "FOLLOW",
+            "gap": "ACTION",
+            "quote": "x",
+        }
+    )
+    assert (coerced.followDecision, coerced.gap, coerced.quote) == ("NEXT", "NONE", "")
+
+
+def test_classify_response_coerces_unknown_gap_and_switches_to_next() -> None:
+    coerced = ClassifyResponse.model_validate(
+        {"classification": "ANSWER", "followDecision": "FOLLOW", "gap": "VIBES", "quote": "x"}
+    )
+    assert coerced.classification == "ANSWER"
+    assert (coerced.followDecision, coerced.gap) == ("NEXT", "NONE")
+
+
+async def test_classify_turn_passes_valid_answers_through() -> None:
+    fake = FakeLlm()
+    fake.payload = CLASSIFY_RESPONSE
+    request = ClassifyRequest.model_validate(CLASSIFY_REQUEST)
+    result = await classify_turn(request, fake)
+    assert result.classification == "ANSWER"
+    assert result.followDecision == "FOLLOW"
+    assert result.gap == "OUTCOME"
+    assert fake.calls == 1
+
+
+async def test_classify_turn_no_longer_fails_on_noise_transcript() -> None:
+    fake = FakeLlm()
+    fake.payload = {"classification": "NOISE", "followDecision": "NEXT", "gap": "NONE", "quote": ""}
+    request = ClassifyRequest.model_validate(CLASSIFY_REQUEST)
+    result = await classify_turn(request, fake)
+    assert result.classification == "CLARIFICATION"
+    assert fake.calls == 1
 
 
 def test_plan_prompt_pins_top_level_key_and_array_fields() -> None:
