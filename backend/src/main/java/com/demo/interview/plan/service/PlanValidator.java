@@ -108,9 +108,17 @@ public class PlanValidator {
                     output.profileHook() == null || output.profileHook().isBlank() ? null : output.profileHook(),
                     base.followUpCount(),
                     base.openGap(),
-                    base.completed()));
+                    base.completed(),
+                    displayZh(output.textZh())));
         }
         return applied;
+    }
+
+    private static String displayZh(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     private static boolean isQuestion(String question) {

@@ -183,6 +183,23 @@ class PlanValidatorTest {
         assertThat(applied.get(0).profileHook()).isEqualTo("platform migration to Azure");
         assertThat(applied.get(0).slotNo()).isEqualTo(1);
         assertThat(applied.get(0).questionType()).isEqualTo(QuestionType.INTRODUCTORY);
+        assertThat(applied.get(0).questionZh()).isNull();
+    }
+
+    @Test
+    void applyKeepsChineseReferenceAndIgnoresItForTheEnglishQuestionCheck() {
+        List<AgentDtos.SlotOutput> slots = List.of(
+                new AgentDtos.SlotOutput(1, "Tell me about yourself?", null, "  请介绍一下你自己。  "),
+                new AgentDtos.SlotOutput(2, "How do you handle conflict?", null, "   "),
+                new AgentDtos.SlotOutput(3, "Describe a difficult stakeholder.", null, null),
+                new AgentDtos.SlotOutput(4, "What trade-offs did you make?", null, "你做了哪些取舍？"));
+        AgentDtos.PlanResponse plan = response(slots);
+        assertThat(validator.validate(plan, expectedSlots(), "").valid()).isTrue();
+        List<PlanSlotView> applied = validator.apply(expectedSlots(), plan);
+        assertThat(applied.get(0).question()).isEqualTo("Tell me about yourself?");
+        assertThat(applied.get(0).questionZh()).isEqualTo("请介绍一下你自己。");
+        assertThat(applied.get(1).questionZh()).isNull();
+        assertThat(applied.get(3).questionZh()).isEqualTo("你做了哪些取舍？");
     }
 
     @Test

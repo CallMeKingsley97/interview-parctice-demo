@@ -16,6 +16,9 @@ const SAMPLE_KEYS: Record<string, MessageKey> = {
   "TC-01": "sampleTc01",
   "TC-02": "sampleTc02",
   "TC-03": "sampleTc03",
+  "TC-04": "sampleTc04",
+  "TC-05": "sampleTc05",
+  "TC-06": "sampleTc06",
 };
 
 export function SetupScreen() {

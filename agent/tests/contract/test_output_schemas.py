@@ -12,6 +12,7 @@ from app.schemas.contract import (
     FollowUpRequest,
     PlanRequest,
     PlanResponse,
+    PlanSlotOutput,
     RollupRequest,
     RollupResponse,
     ScoreRequest,
@@ -74,6 +75,14 @@ def test_example_matches_contract_schema(name: str, example: dict, model: type[B
     jsonschema.validate(example, schema)
     parsed = model.model_validate(example)
     jsonschema.validate(parsed.model_dump(mode="json"), schema)
+
+
+def test_blank_chinese_reference_is_null() -> None:
+    assert TextResponse.model_validate({"text": "Hello?", "textZh": "  "}).textZh is None
+    slot = PlanSlotOutput.model_validate(
+        {"slotNo": 1, "question": "Hello?", "profileHook": None, "textZh": ""}
+    )
+    assert slot.textZh is None
 
 
 def test_score_schema_rejects_backend_owned_fields() -> None:

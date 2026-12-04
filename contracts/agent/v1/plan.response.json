@@ -61,6 +61,13 @@
               "string",
               "null"
             ]
+          },
+          "textZh": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
           }
         },
         "required": [

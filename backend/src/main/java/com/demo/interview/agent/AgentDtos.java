@@ -34,8 +34,16 @@ public final class AgentDtos {
     public record FitSummary(List<String> strengths, List<String> gaps) {
     }
 
-    /** 模型填充的槽内容。 */
-    public record SlotOutput(int slotNo, String question, String profileHook) {
+    /**
+     * 模型填充的槽内容。
+     *
+     * @param textZh 给候选人看的中文参考，可空。不参与问句校验，也不送去口播。
+     */
+    public record SlotOutput(int slotNo, String question, String profileHook, String textZh) {
+
+        public SlotOutput(int slotNo, String question, String profileHook) {
+            this(slotNo, question, profileHook, null);
+        }
     }
 
     /** 分类请求。 */
@@ -57,8 +65,16 @@ public final class AgentDtos {
                                   FollowGap gap, int followUpCount) {
     }
 
-    /** 单句文本响应。 */
-    public record TextResponse(String text) {
+    /**
+     * 单句文本响应。
+     *
+     * @param textZh 给候选人看的中文参考，可空。口播仍只用 text。
+     */
+    public record TextResponse(String text, String textZh) {
+
+        public TextResponse(String text) {
+            this(text, null);
+        }
     }
 
     /** 回答小节请求。 */

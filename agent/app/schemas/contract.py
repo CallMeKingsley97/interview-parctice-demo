@@ -35,10 +35,17 @@ class FitSummary(ContractModel):
     gaps: list[NonEmptyText] = Field(default_factory=list)
 
 
+def _blank_is_null(value: str | None) -> str | None:
+    if value is None or value.strip() == "":
+        return None
+    return value.strip()
+
+
 class PlanSlotOutput(ContractModel):
     slotNo: int = Field(ge=1)
     question: str = Field(min_length=1)
     profileHook: str | None = None
+    textZh: str | None = None
 
     @field_validator("profileHook")
     @classmethod
@@ -46,6 +53,11 @@ class PlanSlotOutput(ContractModel):
         if value is None or value.strip() == "":
             return None
         return value
+
+    @field_validator("textZh")
+    @classmethod
+    def blank_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
 
 class PlanResponse(ContractModel):
@@ -98,6 +110,12 @@ class ClarifyRequest(ContractModel):
 
 class TextResponse(ContractModel):
     text: str = Field(min_length=1)
+    textZh: str | None = None
+
+    @field_validator("textZh")
+    @classmethod
+    def blank_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
 
 class FollowUpRequest(ContractModel):

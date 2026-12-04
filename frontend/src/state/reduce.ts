@@ -6,6 +6,7 @@ export type TranscriptLine = {
   id: string;
   role: "ai" | "user";
   text: string;
+  referenceZh: string | null;
   final: boolean;
   turnId: string | null;
 };
@@ -64,22 +65,34 @@ function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function appendAi(state: LiveState, text: string, turnId: string | null, kind: TurnKind | ""): LiveState {
+function gloss(value: unknown): string | null {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text ? text : null;
+}
+
+function appendAi(state: LiveState, text: string, turnId: string | null, kind: TurnKind | "", referenceZh: string | null): LiveState {
   if (!text) return { ...state, turnKind: kind || state.turnKind };
   const sameTurn = turnId ? state.lines.findIndex((line) => line.role === "ai" && line.turnId === turnId) : -1;
   if (sameTurn >= 0) {
-    const lines = state.lines.map((line, index) => (index === sameTurn ? { ...line, text } : line));
+    const lines = state.lines.map((line, index) => {
+      if (index !== sameTurn) return line;
+      return { ...line, text, referenceZh: referenceZh ?? line.referenceZh };
+    });
     return { ...state, aiText: text, turnKind: kind || state.turnKind, lines };
   }
   const last = state.lines[state.lines.length - 1];
   if (last?.role === "ai" && last.text === text) {
-    return { ...state, aiText: text, turnKind: kind || state.turnKind };
+    if (!referenceZh || referenceZh === last.referenceZh) {
+      return { ...state, aiText: text, turnKind: kind || state.turnKind };
+    }
+    const lines = state.lines.slice(0, -1).concat({ ...last, referenceZh });
+    return { ...state, aiText: text, turnKind: kind || state.turnKind, lines };
   }
   return {
     ...state,
     aiText: text,
     turnKind: kind || state.turnKind,
-    lines: [...state.lines, { id: `ai-${state.lines.length}`, role: "ai", text, final: true, turnId }],
+    lines: [...state.lines, { id: `ai-${state.lines.length}`, role: "ai", text, referenceZh, final: true, turnId }],
   };
 }
 
@@ -87,14 +100,14 @@ function appendUser(state: LiveState, text: string, final: boolean, turnId: stri
   const last = state.lines[state.lines.length - 1];
   const sameOpen = last?.role === "user" && !last.final && (!turnId || !last.turnId || last.turnId === turnId);
   if (sameOpen) {
-    const lines = state.lines.slice(0, -1).concat({ ...last, text, final, turnId: turnId || last.turnId });
+    const lines = state.lines.slice(0, -1).concat({ ...last, text, final, turnId: turnId || last.turnId, referenceZh: null });
     return { ...state, userText: text, lines };
   }
   if (!text) return state;
   return {
     ...state,
     userText: text,
-    lines: [...state.lines, { id: `user-${state.lines.length}`, role: "user", text, final, turnId }],
+    lines: [...state.lines, { id: `user-${state.lines.length}`, role: "user", text, referenceZh: null, final, turnId }],
   };
 }
 
@@ -130,13 +143,13 @@ export function reduceEvent(state: LiveState, event: ServerEvent): LiveState {
     case "AI_TEXT": {
       const turn = event.turnId || asString(body.turnId) || null;
       const kind = (asString(body.kind) || state.turnKind) as TurnKind | "";
-      const next = appendAi(state, asString(body.text), turn, kind);
+      const next = appendAi(state, asString(body.text), turn, kind, gloss(body.referenceZh));
       if (turn && turn !== state.aiTurnId) return { ...next, aiTurnId: turn, turnId: turn };
       return next;
     }
     case "QUESTION": {
       const kind = (asString(body.kind) || state.turnKind) as TurnKind | "";
-      const next = appendAi(state, asString(body.text), event.turnId || null, kind);
+      const next = appendAi(state, asString(body.text), event.turnId || null, kind, gloss(body.referenceZh));
       return {
         ...next,
         slotNo: typeof body.slotNo === "number" ? body.slotNo : state.slotNo,

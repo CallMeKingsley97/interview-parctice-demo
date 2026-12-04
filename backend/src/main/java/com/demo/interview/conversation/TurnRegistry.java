@@ -76,6 +76,7 @@ public class TurnRegistry {
      * @param classification 分类
      * @param gap            缺口
      * @param promptText     需要播报的文本
+     * @param referenceZh    给候选人看的中文参考，可为 null
      * @param slotNo         当前槽号
      * @param totalSlots     总槽数
      * @param questionType   当前题型
@@ -83,38 +84,53 @@ public class TurnRegistry {
      * @param slotCompleted  是否完成了一个 slot
      */
     public record TurnOutcome(Kind kind, TranscriptClassification classification, FollowGap gap,
-                              String promptText, int slotNo, int totalSlots, String questionType,
+                              String promptText, String referenceZh, int slotNo, int totalSlots, String questionType,
                               int followUpCount, boolean slotCompleted) {
 
         public static TurnOutcome ignored() {
-            return new TurnOutcome(Kind.IGNORED, null, null, null, 0, 0, null, 0, false);
+            return new TurnOutcome(Kind.IGNORED, null, null, null, null, 0, 0, null, 0, false);
         }
 
         public static TurnOutcome error() {
-            return new TurnOutcome(Kind.ERROR, null, null, null, 0, 0, null, 0, false);
+            return new TurnOutcome(Kind.ERROR, null, null, null, null, 0, 0, null, 0, false);
         }
 
         public static TurnOutcome clarification(String text, int slotNo, int totalSlots,
                                                 String questionType, int followUpCount) {
+            return clarification(text, null, slotNo, totalSlots, questionType, followUpCount);
+        }
+
+        public static TurnOutcome clarification(String text, String referenceZh, int slotNo, int totalSlots,
+                                                String questionType, int followUpCount) {
             return new TurnOutcome(Kind.CLARIFICATION, TranscriptClassification.CLARIFICATION, null,
-                    text, slotNo, totalSlots, questionType, followUpCount, false);
+                    text, referenceZh, slotNo, totalSlots, questionType, followUpCount, false);
         }
 
         public static TurnOutcome followUp(String text, int slotNo, int totalSlots,
                                            String questionType, int followUpCount, FollowGap gap) {
+            return followUp(text, null, slotNo, totalSlots, questionType, followUpCount, gap);
+        }
+
+        public static TurnOutcome followUp(String text, String referenceZh, int slotNo, int totalSlots,
+                                           String questionType, int followUpCount, FollowGap gap) {
             return new TurnOutcome(Kind.FOLLOW_UP, TranscriptClassification.ANSWER, gap,
-                    text, slotNo, totalSlots, questionType, followUpCount, false);
+                    text, referenceZh, slotNo, totalSlots, questionType, followUpCount, false);
         }
 
         public static TurnOutcome nextQuestion(String text, int slotNo, int totalSlots,
                                                String questionType) {
+            return nextQuestion(text, null, slotNo, totalSlots, questionType);
+        }
+
+        public static TurnOutcome nextQuestion(String text, String referenceZh, int slotNo, int totalSlots,
+                                               String questionType) {
             return new TurnOutcome(Kind.NEXT_QUESTION, TranscriptClassification.ANSWER, null,
-                    text, slotNo, totalSlots, questionType, 0, true);
+                    text, referenceZh, slotNo, totalSlots, questionType, 0, true);
         }
 
         public static TurnOutcome ending(int slotNo, int totalSlots, String questionType) {
             return new TurnOutcome(Kind.ENDING, TranscriptClassification.ANSWER, null,
-                    null, slotNo, totalSlots, questionType, 0, true);
+                    null, null, slotNo, totalSlots, questionType, 0, true);
         }
     }
 

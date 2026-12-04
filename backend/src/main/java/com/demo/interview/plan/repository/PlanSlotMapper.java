@@ -20,10 +20,10 @@ public interface PlanSlotMapper {
     @Insert("""
             INSERT INTO interview_plan_slot
                 (session_id, plan_version, slot_no, question_type, focus, competency, question,
-                 profile_hook, follow_up_count, open_gap, completed, completed_at, created_at, updated_at)
+                 question_zh, profile_hook, follow_up_count, open_gap, completed, completed_at, created_at, updated_at)
             VALUES
                 (#{sessionId}, #{planVersion}, #{slotNo}, #{questionType}, #{focus}, #{competency},
-                 #{question}, #{profileHook}, #{followUpCount}, #{openGap}, #{completed},
+                 #{question}, #{questionZh}, #{profileHook}, #{followUpCount}, #{openGap}, #{completed},
                  #{completedAt}, #{createdAt}, #{updatedAt})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "id")
@@ -31,7 +31,7 @@ public interface PlanSlotMapper {
 
     @Select("""
             SELECT id, session_id, plan_version, slot_no, question_type, focus, competency, question,
-                   profile_hook, follow_up_count, open_gap, completed, completed_at, created_at, updated_at
+                   question_zh, profile_hook, follow_up_count, open_gap, completed, completed_at, created_at, updated_at
             FROM interview_plan_slot
             WHERE session_id = #{sessionId} AND plan_version = #{planVersion}
             ORDER BY slot_no
@@ -41,7 +41,7 @@ public interface PlanSlotMapper {
 
     @Select("""
             SELECT id, session_id, plan_version, slot_no, question_type, focus, competency, question,
-                   profile_hook, follow_up_count, open_gap, completed, completed_at, created_at, updated_at
+                   question_zh, profile_hook, follow_up_count, open_gap, completed, completed_at, created_at, updated_at
             FROM interview_plan_slot
             WHERE session_id = #{sessionId} AND plan_version = #{planVersion} AND slot_no = #{slotNo}
             """)

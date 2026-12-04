@@ -126,9 +126,9 @@ public class TurnProcessor {
         if (decision.action() == ClassificationPolicy.Action.CLARIFICATION) {
             transcriptService.updateClassification(sessionId, seq, TranscriptClassification.CLARIFICATION);
             try {
-                String prompt = requireText(agentClient.clarify(
-                        new AgentDtos.ClarifyRequest(question, text)).text());
-                return TurnRegistry.TurnOutcome.clarification(prompt, slot.slotNo(),
+                AgentDtos.TextResponse clarified = agentClient.clarify(new AgentDtos.ClarifyRequest(question, text));
+                String prompt = requireText(clarified.text());
+                return TurnRegistry.TurnOutcome.clarification(prompt, displayZh(clarified.textZh()), slot.slotNo(),
                         runtime.getTotalSlots(), slot.questionType().name(), followUpCount);
             } catch (RuntimeException ex) {
                 log.warn("Clarify agent failed. sessionId={}, turnId={}", sessionId, turnId, ex);
@@ -150,9 +150,12 @@ public class TurnProcessor {
                                               String question, String text,
                                               ClassificationPolicy.Decision decision, int followUpCount) {
         String prompt;
+        String referenceZh;
         try {
-            prompt = requireText(agentClient.followUp(new AgentDtos.FollowUpRequest(
-                    question, text, decision.quote(), decision.gap(), followUpCount)).text());
+            AgentDtos.TextResponse followed = agentClient.followUp(new AgentDtos.FollowUpRequest(
+                    question, text, decision.quote(), decision.gap(), followUpCount));
+            prompt = requireText(followed.text());
+            referenceZh = displayZh(followed.textZh());
         } catch (RuntimeException ex) {
             log.warn("Follow-up agent failed. sessionId={}, slotNo={}", sessionId, slot.slotNo(), ex);
             publishError(sessionId, "Follow-up generation failed");
@@ -168,7 +171,7 @@ public class TurnProcessor {
         }
         FollowGap gap = decision.gap();
         runtime.incrementFollowUpCount(gap);
-        return TurnRegistry.TurnOutcome.followUp(prompt, slot.slotNo(), runtime.getTotalSlots(),
+        return TurnRegistry.TurnOutcome.followUp(prompt, referenceZh, slot.slotNo(), runtime.getTotalSlots(),
                 slot.questionType().name(), runtime.getFollowUpCount(), gap);
     }
 
@@ -191,7 +194,7 @@ public class TurnProcessor {
             runtime.setOpenGap(next.openGap());
             runtime.setCurrentQuestionText(next.question());
             runtime.resetSlotAnswered();
-            return TurnRegistry.TurnOutcome.nextQuestion(next.question(), next.slotNo(),
+            return TurnRegistry.TurnOutcome.nextQuestion(next.question(), displayZh(next.questionZh()), next.slotNo(),
                     runtime.getTotalSlots(), next.questionType().name());
         }
         return TurnRegistry.TurnOutcome.ending(slot.slotNo(), runtime.getTotalSlots(),
@@ -201,6 +204,13 @@ public class TurnProcessor {
     private void publishError(String sessionId, String message) {
         eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_ERROR, sessionId, null, null,
                 new EventPayloads.Error(ERROR_CODE, message, false, true)));
+    }
+
+    private static String displayZh(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     private static String requireText(String text) {

@@ -153,7 +153,8 @@ public class PlanService {
                     slot.getProfileHook(),
                     slot.getFollowUpCount() == null ? 0 : slot.getFollowUpCount(),
                     slot.getOpenGap(),
-                    Boolean.TRUE.equals(slot.getCompleted())));
+                    Boolean.TRUE.equals(slot.getCompleted()),
+                    slot.getQuestionZh()));
         }
         return views;
     }
@@ -221,6 +222,7 @@ public class PlanService {
             entity.setFocus(slot.focus());
             entity.setCompetency(slot.competency());
             entity.setQuestion(slot.question());
+            entity.setQuestionZh(slot.questionZh());
             entity.setProfileHook(slot.profileHook());
             entity.setFollowUpCount(0);
             entity.setCompleted(false);
