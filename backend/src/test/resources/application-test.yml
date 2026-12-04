@@ -1,0 +1,46 @@
+# 测试专用配置：H2 PostgreSQL 兼容模式 + Flyway，不依赖 Docker/Postgres。
+# Agent 地址由各测试用 @DynamicPropertySource 覆盖为 WireMock 地址。
+spring:
+  datasource:
+    url: jdbc:h2:mem:interview_test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+    hikari:
+      pool-name: interview-test-hikari
+      maximum-pool-size: 10
+      minimum-idle: 2
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
+
+interview:
+  public-base-url: ""
+  agent:
+    base-url: http://localhost:18080
+    connect-timeout-ms: 500
+    dialogue-read-timeout-ms: 500
+    summary-read-timeout-ms: 500
+    report-read-timeout-ms: 1000
+    dialogue-max-retries: 1
+    max-concurrent-calls: 8
+    internal-token: ""
+  ws:
+    # 测试期间不触发 watchdog，避免定时清理干扰断言。
+    watchdog-interval-ms: 3600000
+    watchdog-initial-delay-ms: 3600000
+
+logging:
+  level:
+    root: WARN
+    com.demo.interview: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

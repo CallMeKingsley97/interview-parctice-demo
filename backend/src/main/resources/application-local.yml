@@ -1,0 +1,20 @@
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/interview}
+    username: ${DB_USER:}
+    password: ${DB_PASSWORD:}
+  flyway:
+    enabled: true
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.demo.interview: DEBUG
+    org.springframework.web: INFO
