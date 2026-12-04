@@ -55,6 +55,16 @@ public interface PlanMapper {
 
     @Update("""
             UPDATE interview_plan
+            SET question_count = #{questionCount}, updated_at = #{updatedAt}
+            WHERE session_id = #{sessionId} AND plan_version = #{planVersion}
+            """)
+    int updateQuestionCount(@Param("sessionId") String sessionId,
+                            @Param("planVersion") int planVersion,
+                            @Param("questionCount") int questionCount,
+                            @Param("updatedAt") OffsetDateTime updatedAt);
+
+    @Update("""
+            UPDATE interview_plan
             SET seniority = #{seniority}, candidate_brief = #{candidateBrief},
                 role_summary = #{roleSummary}, fit_summary = #{fitSummary},
                 status = #{status}, error_code = #{errorCode}, error_message = #{errorMessage},

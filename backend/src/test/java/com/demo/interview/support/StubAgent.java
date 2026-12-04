@@ -48,17 +48,33 @@ public final class StubAgent {
                 .willReturn(ok(scoreJson())));
     }
 
-    /** 合法 plan 响应：4 槽、问句、无 hook（测试简历为空）。 */
+    /** 合法 plan 响应：15 分钟初始 10 槽、问句、无 hook（测试简历为空）。 */
     public static String planJson() {
+        String[] questions = {
+                "Tell me about your background?",
+                "How do you handle conflict in a team?",
+                "Describe a project you owned?",
+                "What trade-offs did you make in your last design?",
+                "How did you decide what to do first?",
+                "What would you check when a number arrives late?",
+                "How do you keep a pipeline from drifting?",
+                "Could you walk through a data quality failure?",
+                "What would you measure after a schema change?",
+                "How do you explain a trade-off to the team?"
+        };
+        StringBuilder slots = new StringBuilder();
+        for (int index = 0; index < questions.length; index++) {
+            if (index > 0) {
+                slots.append(',');
+            }
+            slots.append("{\"slotNo\":").append(index + 1)
+                    .append(",\"question\":\"").append(questions[index])
+                    .append("\",\"profileHook\":null}");
+        }
         return "{\"seniority\":\"Senior\",\"candidateBrief\":\"Backend engineer with platform experience.\","
                 + "\"roleSummary\":\"Data platform ownership.\","
                 + "\"fitSummary\":{\"strengths\":[\"Azure\"],\"gaps\":[\"Streaming\"]},"
-                + "\"slots\":["
-                + "{\"slotNo\":1,\"question\":\"Tell me about your background?\",\"profileHook\":null},"
-                + "{\"slotNo\":2,\"question\":\"How do you handle conflict in a team?\",\"profileHook\":null},"
-                + "{\"slotNo\":3,\"question\":\"Describe a project you owned.\",\"profileHook\":null},"
-                + "{\"slotNo\":4,\"question\":\"What trade-offs did you make in your last design?\","
-                + "\"profileHook\":null}]}";
+                + "\"slots\":[" + slots + "]}";
     }
 
     /** 合法 score 响应：三维、来源 seq 由测试数据决定（seq=1）。 */

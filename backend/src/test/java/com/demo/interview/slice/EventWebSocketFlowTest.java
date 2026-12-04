@@ -142,13 +142,15 @@ class EventWebSocketFlowTest extends IntegrationTestBase {
 
         JsonNode ttsBegin = events.awaitType("TTS_BEGIN");
         JsonNode ttsEnd = events.awaitType("TTS_END");
+        events.send("{\"type\":\"PLAYBACK_DONE\",\"clientSeq\":8,\"payload\":{\"turnId\":\""
+                + openingTurnId + "\"}}");
         JsonNode question = events.awaitType("QUESTION");
         assertThat(ttsBegin.path("turnId").asText()).isEqualTo(openingTurnId);
         assertThat(ttsEnd.path("turnId").asText()).isEqualTo(openingTurnId);
         assertThat(ttsEnd.path("payload").path("cancelled").asBoolean()).isFalse();
         assertThat(question.path("payload").path("kind").asText()).isEqualTo("QUESTION");
         assertThat(question.path("payload").path("slotNo").asInt()).isEqualTo(1);
-        assertThat(question.path("payload").path("totalSlots").asInt()).isEqualTo(4);
+        assertThat(question.path("payload").path("totalSlots").asInt()).isEqualTo(10);
 
         List<JsonNode> frames = events.snapshot();
         int beginIndex = indexOfType(frames, "TTS_BEGIN");

@@ -39,6 +39,8 @@ public final class SessionRuntime {
     private final Object pendingSpeechLock = new Object();
     private String pendingSpeechTurnId;
     private Runnable pendingSpeechAction;
+    /** 未取消的 TTS_END 已到、还在等页面播完的轮次。 */
+    private String playbackReadyTurnId;
 
     private volatile List<PlanSlotView> slots = List.of();
     private volatile int currentSlotIndex;
@@ -59,6 +61,8 @@ public final class SessionRuntime {
     private volatile boolean audioConnected;
 
     private final List<String> answerSegments = new ArrayList<>();
+    private final List<String> sealedSegments = new ArrayList<>();
+    private boolean awaitingFinal;
     private HoldPhase holdPhase = HoldPhase.IDLE;
     private PromptKind promptKind = PromptKind.NONE;
     private String openPartial;
@@ -196,15 +200,60 @@ public final class SessionRuntime {
     }
 
     /**
-     * 登记一句话播报完成后的动作，供 TTS_END 触发。
+     * 登记一句话在页面播完后的动作。未取消的 TTS_END 只标记可确认，不执行它。
      *
      * @param turnId 轮次
-     * @param action 完成后动作
+     * @param action 播完后动作
      */
     public void setPendingSpeech(String turnId, Runnable action) {
         synchronized (pendingSpeechLock) {
             pendingSpeechTurnId = turnId;
             pendingSpeechAction = action;
+            if (playbackReadyTurnId != null && !playbackReadyTurnId.equals(turnId)) {
+                playbackReadyTurnId = null;
+            }
+        }
+    }
+
+    /**
+     * 音频块已经发完，等待页面对这一轮发来播完确认。
+     *
+     * @param turnId 轮次
+     */
+    public void markPlaybackReady(String turnId) {
+        synchronized (pendingSpeechLock) {
+            if (turnId != null && turnId.equals(pendingSpeechTurnId)) {
+                playbackReadyTurnId = turnId;
+            }
+        }
+    }
+
+    /**
+     * 认领一次播完确认。同一轮只成功一次，且必须先 {@link #markPlaybackReady}。
+     *
+     * @param turnId 轮次
+     * @return 首次认领返回 true
+     */
+    public boolean claimPlayback(String turnId) {
+        synchronized (pendingSpeechLock) {
+            if (turnId == null || !turnId.equals(playbackReadyTurnId)) {
+                return false;
+            }
+            playbackReadyTurnId = null;
+            return true;
+        }
+    }
+
+    /**
+     * 打断后不再接受这一轮的播完确认。
+     *
+     * @param turnId 轮次；null 表示清掉当前等待
+     */
+    public void clearPlaybackReady(String turnId) {
+        synchronized (pendingSpeechLock) {
+            if (turnId == null || turnId.equals(playbackReadyTurnId)) {
+                playbackReadyTurnId = null;
+            }
         }
     }
 
@@ -480,6 +529,7 @@ public final class SessionRuntime {
      * @return 新的静音代次
      */
     public int notePartial(String text) {
+        awaitingFinal = false;
         openPartial = text == null ? "" : text.trim();
         silenceElapsed = false;
         return ++silenceGeneration;
@@ -492,6 +542,7 @@ public final class SessionRuntime {
      * @return 新的静音代次
      */
     public int noteFinal(String text) {
+        awaitingFinal = false;
         openPartial = null;
         silenceElapsed = false;
         if (text != null && !text.isBlank()) {
@@ -593,6 +644,8 @@ public final class SessionRuntime {
      * @return 全文；什么都没有时返回 null
      */
     public String takeAnswer() {
+        sealCurrent();
+        awaitingFinal = false;
         if (openPartial != null && !openPartial.isBlank()) {
             answerSegments.add(openPartial.trim());
             openPartial = null;
@@ -607,12 +660,84 @@ public final class SessionRuntime {
 
     /** 丢掉当前题缓冲。开场打断的那一轮不入库。 */
     public void discardAnswer() {
+        sealCurrent();
+        awaitingFinal = false;
         answerSegments.clear();
         openPartial = null;
         answerSource = null;
         silenceElapsed = false;
         silenceGeneration++;
         armedGeneration = -1;
+    }
+
+    /**
+     * 缓冲里只有临时字幕、还没有定稿。第一次静音先再等一轮。
+     *
+     * @return 这次还不能交卷时返回 true
+     */
+    public boolean deferPartialCommit() {
+        if (!answerSegments.isEmpty() || openPartial == null || openPartial.isBlank()) {
+            awaitingFinal = false;
+            return false;
+        }
+        if (!awaitingFinal) {
+            awaitingFinal = true;
+            return true;
+        }
+        awaitingFinal = false;
+        return false;
+    }
+
+    /**
+     * 迟到定稿是否和刚交卷或刚丢弃的某一段重合。
+     *
+     * @param text 新到的转写
+     * @return 应该丢掉时返回 true
+     */
+    public boolean overlapsSealed(String text) {
+        String incoming = normalize(text);
+        if (incoming.isEmpty()) {
+            return false;
+        }
+        for (String sealed : sealedSegments) {
+            if (incoming.equals(sealed)) {
+                return true;
+            }
+            String shorter = incoming.length() <= sealed.length() ? incoming : sealed;
+            String longer = incoming.length() <= sealed.length() ? sealed : incoming;
+            if (longer.contains(shorter) && shorter.length() * 10 >= longer.length() * 8) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void sealCurrent() {
+        List<String> next = new ArrayList<>();
+        for (String segment : answerSegments) {
+            String normalized = normalize(segment);
+            if (!normalized.isEmpty()) {
+                next.add(normalized);
+            }
+        }
+        if (openPartial != null) {
+            String normalized = normalize(openPartial);
+            if (!normalized.isEmpty()) {
+                next.add(normalized);
+            }
+        }
+        if (next.isEmpty()) {
+            return;
+        }
+        sealedSegments.clear();
+        sealedSegments.addAll(next);
+    }
+
+    private static String normalize(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        return value.trim().replaceAll("\\s+", " ");
     }
 
     /** 当前题锁阶段。 */

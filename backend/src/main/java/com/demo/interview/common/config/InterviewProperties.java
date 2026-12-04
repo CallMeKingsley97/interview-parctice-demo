@@ -27,8 +27,15 @@ public record InterviewProperties(
         Azure azure,
         String publicBaseUrl) {
 
-    /** 计划生成：题量、Agent 超时/重试与线程池。 */
-    public record Plan(int questionCount, long timeoutMs, int maxRetries,
+    /**
+     * 计划生成：按时长算题数、Agent 超时/重试与线程池。
+     *
+     * @param minQuestions        初始题数下限
+     * @param questionSeconds     每道主问题的预算秒数，用来算初始题数
+     * @param minQuestionSeconds  一道题所占的最少秒数，用来算含续题的上限
+     */
+    public record Plan(int minQuestions, int questionSeconds, int minQuestionSeconds,
+                       long timeoutMs, int maxRetries,
                        int poolCore, int poolMax, int poolQueue) {
     }
 

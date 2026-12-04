@@ -3,6 +3,7 @@ package com.demo.interview.plan;
 import com.demo.interview.agent.AgentDtos;
 import com.demo.interview.common.type.QuestionType;
 import com.demo.interview.plan.domain.PlanSlotView;
+import com.demo.interview.plan.service.IntroPrompt;
 import com.demo.interview.plan.service.PlanValidator;
 import com.demo.interview.plan.service.SensitiveWordChecker;
 import org.junit.jupiter.api.Test;
@@ -179,11 +180,11 @@ class PlanValidatorTest {
         AgentDtos.PlanResponse plan = response(validSlots("platform migration to Azure"));
         List<PlanSlotView> applied = validator.apply(expectedSlots(), plan);
         assertThat(applied).hasSize(4);
-        assertThat(applied.get(0).question()).isEqualTo("Tell me about yourself?");
+        assertThat(applied.get(0).question()).isEqualTo(IntroPrompt.QUESTION);
         assertThat(applied.get(0).profileHook()).isEqualTo("platform migration to Azure");
         assertThat(applied.get(0).slotNo()).isEqualTo(1);
         assertThat(applied.get(0).questionType()).isEqualTo(QuestionType.INTRODUCTORY);
-        assertThat(applied.get(0).questionZh()).isNull();
+        assertThat(applied.get(0).questionZh()).isEqualTo(IntroPrompt.QUESTION_ZH);
     }
 
     @Test
@@ -196,8 +197,8 @@ class PlanValidatorTest {
         AgentDtos.PlanResponse plan = response(slots);
         assertThat(validator.validate(plan, expectedSlots(), "").valid()).isTrue();
         List<PlanSlotView> applied = validator.apply(expectedSlots(), plan);
-        assertThat(applied.get(0).question()).isEqualTo("Tell me about yourself?");
-        assertThat(applied.get(0).questionZh()).isEqualTo("请介绍一下你自己。");
+        assertThat(applied.get(0).question()).isEqualTo(IntroPrompt.QUESTION);
+        assertThat(applied.get(0).questionZh()).isEqualTo(IntroPrompt.QUESTION_ZH);
         assertThat(applied.get(1).questionZh()).isNull();
         assertThat(applied.get(3).questionZh()).isEqualTo("你做了哪些取舍？");
     }
@@ -207,5 +208,20 @@ class PlanValidatorTest {
         AgentDtos.PlanResponse plan = response(validSlots("   "));
         List<PlanSlotView> applied = validator.apply(expectedSlots(), plan);
         assertThat(applied.get(0).profileHook()).isNull();
+    }
+
+    @Test
+    void applyReplacesOnlyTheFirstIntroductoryQuestion() {
+        List<PlanSlotView> expected = List.of(
+                slot(1, QuestionType.INTRODUCTORY),
+                slot(2, QuestionType.INTRODUCTORY));
+        AgentDtos.PlanResponse plan = response(List.of(
+                new AgentDtos.SlotOutput(1, "What project led you here?", null, "你为什么来？"),
+                new AgentDtos.SlotOutput(2, "What did you do after that role?", null, "后来呢？")));
+        List<PlanSlotView> applied = validator.apply(expected, plan);
+        assertThat(applied.get(0).question()).isEqualTo(IntroPrompt.QUESTION);
+        assertThat(applied.get(0).questionZh()).isEqualTo(IntroPrompt.QUESTION_ZH);
+        assertThat(applied.get(1).question()).isEqualTo("What did you do after that role?");
+        assertThat(applied.get(1).questionZh()).isEqualTo("后来呢？");
     }
 }

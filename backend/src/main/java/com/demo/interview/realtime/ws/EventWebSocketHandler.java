@@ -16,7 +16,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
- * EventWebSocketHandler 事件连接：CLIENT_READY、PING→PONG、BARGE_IN 与未知帧忽略。
+ * EventWebSocketHandler 事件连接：CLIENT_READY、PING→PONG、BARGE_IN、PLAYBACK_DONE 与未知帧忽略。
  */
 @Component
 public class EventWebSocketHandler extends TextWebSocketHandler {
@@ -27,6 +27,7 @@ public class EventWebSocketHandler extends TextWebSocketHandler {
     private static final String TYPE_CLIENT_READY = "CLIENT_READY";
     private static final String TYPE_PING = "PING";
     private static final String TYPE_BARGE_IN = "BARGE_IN";
+    private static final String TYPE_PLAYBACK_DONE = "PLAYBACK_DONE";
 
     private final SessionEventHub eventHub;
     private final SessionRuntimeRegistry runtimeRegistry;
@@ -89,6 +90,8 @@ public class EventWebSocketHandler extends TextWebSocketHandler {
             case TYPE_PING -> eventHub.publishPong(sessionId,
                     frame.clientSeq() == null ? 0L : frame.clientSeq());
             case TYPE_BARGE_IN -> orchestrator.onBargeIn(sessionId,
+                    frame.payload() == null ? null : frame.payload().turnId());
+            case TYPE_PLAYBACK_DONE -> orchestrator.onPlaybackDone(sessionId,
                     frame.payload() == null ? null : frame.payload().turnId());
             default -> log.debug("Ignoring unknown client frame. sessionId={}, type={}", sessionId, frame.type());
         }

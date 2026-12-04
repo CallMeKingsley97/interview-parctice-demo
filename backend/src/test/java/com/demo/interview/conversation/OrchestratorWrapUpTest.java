@@ -9,6 +9,7 @@ import com.demo.interview.common.type.SpeechMode;
 import com.demo.interview.common.type.TranscriptSource;
 import com.demo.interview.plan.domain.PlanSlotView;
 import com.demo.interview.plan.service.PlanQueryService;
+import com.demo.interview.plan.service.PlanService;
 import com.demo.interview.realtime.event.EventPayloads;
 import com.demo.interview.realtime.event.ServerEvent;
 import com.demo.interview.realtime.event.SessionEventHub;
@@ -56,6 +57,7 @@ class OrchestratorWrapUpTest {
     private SessionEventHub eventHub;
     private SessionService sessionService;
     private PlanQueryService planQueryService;
+    private PlanService planService;
     private TurnProcessor turnProcessor;
     private SpeechChannel channel;
     private SpeechChannelListener listener;
@@ -76,7 +78,7 @@ class OrchestratorWrapUpTest {
         String sessionId = "ses_committed";
         startSession(sessionId, false);
         finishOpening(sessionId);
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
 
         when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
                 .thenAnswer(invocation -> {
@@ -105,14 +107,14 @@ class OrchestratorWrapUpTest {
                 .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 2, 4, "TECHNICAL"));
         startSession(sessionId, false);
         finishOpening(sessionId);
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
         wrapUp.fire();
 
         assertThat(spoken.get(spoken.size() - 1).text()).isEqualTo(LAST);
         EventPayloads.Question reminder = lastQuestion(sessionId);
         assertThat(reminder.slotNo()).isEqualTo(1);
         assertThat(reminder.totalSlots()).isEqualTo(1);
-        listener.onTtsEnd(spoken.get(spoken.size() - 1).turnId(), false);
+        played(sessionId, spoken.get(spoken.size() - 1).turnId());
 
         listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
         silence.fireLatest(sessionId);
@@ -133,9 +135,9 @@ class OrchestratorWrapUpTest {
         wrapUp.fire();
         assertThat(spoken).hasSize(before);
 
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
         assertThat(spoken.get(spoken.size() - 1).text()).isEqualTo(LAST);
-        listener.onTtsEnd(spoken.get(spoken.size() - 1).turnId(), false);
+        played(sessionId, spoken.get(spoken.size() - 1).turnId());
         listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
         silence.fireLatest(sessionId);
 
@@ -159,12 +161,12 @@ class OrchestratorWrapUpTest {
         assertThat(spoken.get(0).text()).doesNotContain(LAST);
         assertThat(runtimeRegistry.get(sessionId).isWrapUpLatched()).isTrue();
 
-        listener.onTtsEnd(spoken.get(0).turnId(), false);
+        played(sessionId, spoken.get(0).turnId());
         assertThat(spoken.get(1).text()).startsWith(LAST);
         assertThat(spoken.get(1).text()).contains(QUESTION);
         assertThat(lastQuestion(sessionId).totalSlots()).isEqualTo(1);
 
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
         listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
         silence.fireLatest(sessionId);
 
@@ -180,7 +182,7 @@ class OrchestratorWrapUpTest {
                 .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 2, 4, "TECHNICAL"));
         startSession(sessionId, false);
         finishOpening(sessionId);
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
         wrapUp.fire();
         String reminderTurn = spoken.get(spoken.size() - 1).turnId();
         listener.onTtsEnd(reminderTurn, true);
@@ -197,9 +199,9 @@ class OrchestratorWrapUpTest {
         String sessionId = "ses_quiet";
         startSession(sessionId, false);
         finishOpening(sessionId);
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
         wrapUp.fire();
-        listener.onTtsEnd(spoken.get(spoken.size() - 1).turnId(), false);
+        played(sessionId, spoken.get(spoken.size() - 1).turnId());
         silence.fireLatest(sessionId);
 
         verify(turnProcessor, never()).processFinal(anyString(), anyString(), anyInt(), anyString(), any());
@@ -211,11 +213,11 @@ class OrchestratorWrapUpTest {
         String sessionId = "ses_once";
         startSession(sessionId, false);
         finishOpening(sessionId);
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
         wrapUp.fire();
-        listener.onTtsEnd(spoken.get(spoken.size() - 1).turnId(), false);
+        played(sessionId, spoken.get(spoken.size() - 1).turnId());
         orchestrator.onSessionEnding(sessionId);
-        listener.onTtsEnd(spoken.get(spoken.size() - 1).turnId(), false);
+        played(sessionId, spoken.get(spoken.size() - 1).turnId());
         wrapUp.fire();
 
         assertThat(spoken.stream().map(Spoken::text).filter(text -> text.contains("That concludes the interview")))
@@ -224,11 +226,86 @@ class OrchestratorWrapUpTest {
         verify(sessionService, times(1)).updateReportStatus(sessionId, ReportStatus.GENERATING);
     }
 
+    @Test
+    void lastSlotBeforeWrapUpSpeaksOneMoreQuestion() {
+        String sessionId = "ses_extend";
+        PlanSlotView extra = new PlanSlotView(3, QuestionType.TECHNICAL, "focus", "competency",
+                "How would you check a late number?", null, 0, null, false, "数字晚到时怎么查？");
+        when(planService.appendNextSlot(sessionId)).thenReturn(extra);
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.ending(2, 2, "TECHNICAL"));
+        startSession(sessionId, false);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I checked the rows", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        assertThat(spoken.stream().map(Spoken::text)).contains("How would you check a late number?");
+        assertThat(spoken.stream().map(Spoken::text)).noneMatch(text -> text.contains("That concludes"));
+        assertThat(runtimeRegistry.get(sessionId).getTotalSlots()).isEqualTo(3);
+        assertThat(runtimeRegistry.get(sessionId).getCurrentSlotIndex()).isEqualTo(2);
+    }
+
+    @Test
+    void failedContinuationCloses() {
+        String sessionId = "ses_extend_fail";
+        when(planService.appendNextSlot(sessionId)).thenReturn(null);
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.ending(2, 2, "TECHNICAL"));
+        startSession(sessionId, false);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I checked the rows", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        assertThat(spoken.get(spoken.size() - 1).text()).contains("That concludes the interview");
+    }
+
+    @Test
+    void wrapUpWindowDoesNotAddAQuestion() {
+        String sessionId = "ses_extend_window";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenAnswer(invocation -> {
+                    runtimeRegistry.get(sessionId).latchWrapUp();
+                    return TurnRegistry.TurnOutcome.ending(1, 2, "BEHAVIOURAL");
+                });
+        startSession(sessionId, false);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I checked the rows", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        verify(planService, never()).appendNextSlot(anyString());
+        assertThat(spoken.get(spoken.size() - 1).text()).contains("That concludes the interview");
+    }
+
+    @Test
+    void fullQuestionCapClosesInsteadOfExtending() {
+        String sessionId = "ses_cap";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.ending(2, 2, "TECHNICAL"));
+        SessionEntity session = startSession(sessionId, false);
+        session.setDurationMs(1_000L);
+        session.setQuestionCount(2);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I checked the rows", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        verify(planService, never()).appendNextSlot(anyString());
+        assertThat(spoken.get(spoken.size() - 1).text()).contains("That concludes the interview");
+    }
+
     private void build() {
         runtimeRegistry = new SessionRuntimeRegistry();
         eventHub = mock(SessionEventHub.class);
         sessionService = mock(SessionService.class);
         planQueryService = mock(PlanQueryService.class);
+        planService = mock(PlanService.class);
         turnProcessor = mock(TurnProcessor.class);
         channel = mock(SpeechChannel.class);
         silence = new ManualSilence();
@@ -253,6 +330,7 @@ class OrchestratorWrapUpTest {
                 new SessionExecutorRegistry(Runnable::run, properties),
                 sessionService,
                 planQueryService,
+                planService,
                 turnProcessor,
                 speechChannelFactory,
                 idGenerator,
@@ -268,13 +346,18 @@ class OrchestratorWrapUpTest {
         }).when(publisher).publishEvent(org.mockito.ArgumentMatchers.any(Object.class));
     }
 
+    private void played(String sessionId, String turnId) {
+        listener.onTtsEnd(turnId, false);
+        orchestrator.onPlaybackDone(sessionId, turnId);
+    }
+
     private void finishOpening(String sessionId) {
-        listener.onTtsEnd(spoken.get(0).turnId(), false);
+        played(sessionId, spoken.get(0).turnId());
         assertThat(spoken.get(1).text()).isEqualTo(QUESTION);
         assertThat(runtimeRegistry.get(sessionId).hasAskedQuestion()).isTrue();
     }
 
-    private void startSession(String sessionId, boolean immediate) {
+    private SessionEntity startSession(String sessionId, boolean immediate) {
         SessionEntity session = new SessionEntity();
         session.setId(sessionId);
         session.setJobTitle("Data Engineer");
@@ -293,6 +376,7 @@ class OrchestratorWrapUpTest {
         if (!immediate) {
             assertThat(wrapUp.delayMs).isGreaterThan(0);
         }
+        return session;
     }
 
     private EventPayloads.Question lastQuestion(String sessionId) {

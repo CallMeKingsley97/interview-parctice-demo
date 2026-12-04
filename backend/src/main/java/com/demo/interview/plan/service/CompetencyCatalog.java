@@ -59,15 +59,15 @@ public final class CompetencyCatalog {
 
     private static String technicalFocus(int slotNo) {
         return switch (slotNo % 2) {
-            case 1 -> "System design trade-offs";
-            default -> "Debugging and quality";
+            case 1 -> "A decision this role has to make";
+            default -> "How this role's work gets done";
         };
     }
 
     private static String technicalCompetency(int slotNo) {
         return switch (slotNo % 2) {
-            case 1 -> "Technical depth";
-            default -> "Problem solving";
+            case 1 -> "Judgment";
+            default -> "Execution";
         };
     }
 

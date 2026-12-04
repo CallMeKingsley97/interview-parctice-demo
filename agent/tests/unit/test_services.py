@@ -97,6 +97,23 @@ def test_plan_prompt_pins_top_level_key_and_array_fields() -> None:
     assert "VERBATIM" in prompt
 
 
+def test_plan_prompt_requires_a_shape_for_each_question_type() -> None:
+    # 回归：槽位 type 已送进模型，但提示未规定问法，专业槽也被写成行为题。
+    prompt = load_prompt("plan")
+    assert "INTRODUCTORY" in prompt
+    assert "BEHAVIOURAL" in prompt
+    assert "TECHNICAL" in prompt
+    assert "already happened" in prompt
+    assert "how the candidate would do" in prompt
+    assert "backend constraints" in prompt
+
+
+def test_clarify_prompt_keeps_the_question_time_frame() -> None:
+    prompt = load_prompt("clarify")
+    assert "already happened stays in the past" in prompt
+    assert "stays forward-looking" in prompt
+
+
 async def test_section_keeps_backend_slot_number() -> None:
     fake = FakeLlm()
     fake.payload = {"slotNo": 9, "text": "A short note about retries."}

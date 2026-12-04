@@ -93,9 +93,10 @@ public class PlanGenerationService {
             return;
         }
         List<QuestionType> types = parseTypes(session.getQuestionTypes());
-        List<AgentDtos.SlotInput> inputs = new ArrayList<>(types.size());
+        int questionCount = plannedCount(session);
+        List<AgentDtos.SlotInput> inputs = new ArrayList<>(questionCount);
         int slotNo = 1;
-        for (QuestionType type : SlotPlanner.plan(java.util.EnumSet.copyOf(types), properties.plan().questionCount())) {
+        for (QuestionType type : SlotPlanner.plan(java.util.EnumSet.copyOf(types), questionCount)) {
             inputs.add(new AgentDtos.SlotInput(slotNo, type,
                     CompetencyCatalog.focus(type, slotNo), CompetencyCatalog.competency(type, slotNo)));
             slotNo++;
@@ -151,6 +152,17 @@ public class PlanGenerationService {
                 PlanStatus.FAILED.name(), "PLAN_FAILED", truncate(message), now);
         sessionMapper.updatePlanStatus(sessionId, PlanStatus.FAILED.name(), now);
         publishStatus(sessionId, PlanStatus.FAILED, truncate(message));
+    }
+
+    private int plannedCount(SessionEntity session) {
+        Integer stored = session.getQuestionCount();
+        if (stored != null && stored > 0) {
+            return stored;
+        }
+        long duration = session.getDurationMs() == null || session.getDurationMs() <= 0
+                ? properties.session().durationMs() : session.getDurationMs();
+        return QuestionBudget.initialCount(duration,
+                properties.plan().minQuestions(), properties.plan().questionSeconds());
     }
 
     private static List<QuestionType> parseTypes(String questionTypes) {

@@ -155,6 +155,36 @@ class SessionRuntimeTest {
     }
 
     @Test
+    void sealedSegmentDropsTheSameUtteranceAndKeepsANewOne() {
+        SessionRuntime runtime = new SessionRuntime("ses_1");
+        runtime.noteFinal("I led the migration");
+        runtime.claimGeneration(runtime.silenceGeneration());
+        assertThat(runtime.takeAnswer()).isEqualTo("I led the migration");
+        assertThat(runtime.overlapsSealed("I led the migration")).isTrue();
+        assertThat(runtime.overlapsSealed("I led the migration now")).isTrue();
+        assertThat(runtime.overlapsSealed("I checked the late rows")).isFalse();
+    }
+
+    @Test
+    void discardedOpeningIsSealed() {
+        SessionRuntime runtime = new SessionRuntime("ses_1");
+        runtime.noteFinal("hello there");
+        runtime.discardAnswer();
+        assertThat(runtime.hasUncommittedAnswer()).isFalse();
+        assertThat(runtime.overlapsSealed("hello there")).isTrue();
+        assertThat(runtime.overlapsSealed("I checked the late rows")).isFalse();
+    }
+
+    @Test
+    void partialCommitWaitsOnceThenAllowsThePartial() {
+        SessionRuntime runtime = new SessionRuntime("ses_1");
+        runtime.notePartial("I led the migration");
+        assertThat(runtime.deferPartialCommit()).isTrue();
+        assertThat(runtime.deferPartialCommit()).isFalse();
+        runtime.notePartial("I led the migration and more");
+        assertThat(runtime.deferPartialCommit()).isTrue();
+    }
+
     void deferredOpeningIsTakenOnce() {
         SessionRuntime runtime = new SessionRuntime("ses_1");
         AtomicInteger ran = new AtomicInteger();

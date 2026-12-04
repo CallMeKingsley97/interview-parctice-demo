@@ -8,6 +8,7 @@ import com.demo.interview.common.type.SpeechMode;
 import com.demo.interview.common.type.TranscriptSource;
 import com.demo.interview.plan.domain.PlanSlotView;
 import com.demo.interview.plan.service.PlanQueryService;
+import com.demo.interview.plan.service.PlanService;
 import com.demo.interview.realtime.event.EventPayloads;
 import com.demo.interview.realtime.event.ServerEvent;
 import com.demo.interview.realtime.event.SessionEventHub;
@@ -89,6 +90,7 @@ class OrchestratorQuestionHoldTest {
                 new SessionExecutorRegistry(Runnable::run, props),
                 sessionService,
                 planQueryService,
+                mock(PlanService.class),
                 turnProcessor,
                 speechChannelFactory,
                 idGenerator,
@@ -161,7 +163,7 @@ class OrchestratorQuestionHoldTest {
         String sessionId = "ses_close";
         startSession(sessionId);
         finishOpening(sessionId);
-        listener.onTtsEnd(spoken.get(1).turnId(), false);
+        played(sessionId, spoken.get(1).turnId());
 
         orchestrator.onSessionEnding(sessionId);
         listener.onTtsEnd(spoken.get(2).turnId(), true);
@@ -170,8 +172,105 @@ class OrchestratorQuestionHoldTest {
         verify(sessionService).updateReportStatus(sessionId, ReportStatus.GENERATING);
     }
 
-    private void finishOpening(String sessionId) {
+    @Test
+    void partialWithoutAFinalWaitsOneMoreSilence() {
+        String sessionId = "ses_partial";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 1, 1, "BEHAVIOURAL"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onPartialTranscript("I led the migration");
+        silence.fireLatest(sessionId);
+        verify(turnProcessor, never()).processFinal(anyString(), anyString(), anyInt(), anyString(), any());
+
+        silence.fireLatest(sessionId);
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("I led the migration"), eq(TranscriptSource.B1_ASR));
+    }
+
+    @Test
+    void lateCopyOfThePreviousAnswerIsLeftOutOfTheNextOne() {
+        String sessionId = "ses_seal";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 1, 1, "BEHAVIOURAL"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+        played(sessionId, spoken.get(spoken.size() - 1).turnId());
+
+        listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
+        listener.onFinalTranscript("I checked the late rows", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("I checked the late rows"), any());
+    }
+
+    @Test
+    void introductoryOpeningAnnouncesTheIntroduction() {
+        String sessionId = "ses_intro";
+        SessionEntity session = new SessionEntity();
+        session.setId(sessionId);
+        session.setJobTitle("Data Engineer");
+        session.setLanguage("en-US");
+        session.setRequestedSpeechMode(SpeechMode.B1.name());
+        session.setEffectiveSpeechMode(SpeechMode.B1.name());
+        session.setSpeechModeReason("requested");
+        when(sessionService.find(sessionId)).thenReturn(session);
+        when(planQueryService.listSlots(sessionId)).thenReturn(List.of(
+                new PlanSlotView(1, QuestionType.INTRODUCTORY, "focus", "competency",
+                        QUESTION, null, 0, null, false)));
+        orchestrator.onSessionStarted(sessionId);
+        assertThat(spoken.get(0).text()).contains("We will start with a short introduction.");
+        played(sessionId, spoken.get(0).turnId());
+        assertThat(spoken.get(1).text()).isEqualTo(QUESTION);
+    }
+
+    @Test
+    void openingStaysPutUntilPlaybackFinishes() {
+        String sessionId = "ses_playback";
+        startSession(sessionId);
         listener.onTtsEnd(spoken.get(0).turnId(), false);
+        assertThat(spoken).hasSize(1);
+
+        orchestrator.onPlaybackDone(sessionId, spoken.get(0).turnId());
+        assertThat(spoken).hasSize(2);
+        assertThat(spoken.get(1).text()).isEqualTo(QUESTION);
+
+        orchestrator.onPlaybackDone(sessionId, spoken.get(0).turnId());
+        assertThat(spoken).hasSize(2);
+    }
+
+    @Test
+    void echoDuringPlaybackDoesNotAdvance() {
+        String sessionId = "ses_echo";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 1, 1, "BEHAVIOURAL"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        String questionTurn = spoken.get(1).turnId();
+        listener.onTtsEnd(questionTurn, false);
+        listener.onFinalTranscript(QUESTION, TranscriptSource.B1_ASR);
+
+        orchestrator.onPlaybackDone(sessionId, questionTurn);
+
+        verify(turnProcessor, never()).processFinal(anyString(), anyString(), anyInt(), anyString(), any());
+        assertThat(spoken).hasSize(2);
+        assertThat(runtimeRegistry.get(sessionId).getCurrentSlotIndex()).isZero();
+    }
+
+    private void played(String sessionId, String turnId) {
+        listener.onTtsEnd(turnId, false);
+        orchestrator.onPlaybackDone(sessionId, turnId);
+    }
+
+    private void finishOpening(String sessionId) {
+        played(sessionId, spoken.get(0).turnId());
         assertThat(spoken).hasSize(2);
         assertThat(spoken.get(1).text()).isEqualTo(QUESTION);
         assertThat(runtimeRegistry.get(sessionId).hasAskedQuestion()).isTrue();

@@ -70,6 +70,15 @@ public interface SessionMapper {
 
     @Update("""
             UPDATE interview_session
+            SET question_count = #{questionCount}, version = version + 1, updated_at = #{updatedAt}
+            WHERE id = #{id}
+            """)
+    int updateQuestionCount(@Param("id") String id,
+                            @Param("questionCount") int questionCount,
+                            @Param("updatedAt") OffsetDateTime updatedAt);
+
+    @Update("""
+            UPDATE interview_session
             SET plan_status = #{planStatus}, version = version + 1, updated_at = #{updatedAt}
             WHERE id = #{id}
             """)

@@ -1,7 +1,7 @@
 package com.demo.interview.plan.service;
 
+import com.demo.interview.agent.AgentClient;
 import com.demo.interview.agent.AgentDtos;
-import com.demo.interview.common.config.InterviewProperties;
 import com.demo.interview.common.error.ApiException;
 import com.demo.interview.common.error.ErrorCode;
 import com.demo.interview.common.event.PlanStatusChangedEvent;
@@ -38,7 +38,7 @@ public class PlanService {
     private final PlanGenerationService generationService;
     private final PlanValidator planValidator;
     private final JsonCodec jsonCodec;
-    private final InterviewProperties properties;
+    private final AgentClient agentClient;
 
     public PlanService(PlanMapper planMapper,
                        PlanSlotMapper planSlotMapper,
@@ -46,14 +46,14 @@ public class PlanService {
                        PlanGenerationService generationService,
                        PlanValidator planValidator,
                        JsonCodec jsonCodec,
-                       InterviewProperties properties) {
+                       AgentClient agentClient) {
         this.planMapper = planMapper;
         this.planSlotMapper = planSlotMapper;
         this.sessionMapper = sessionMapper;
         this.generationService = generationService;
         this.planValidator = planValidator;
         this.jsonCodec = jsonCodec;
-        this.properties = properties;
+        this.agentClient = agentClient;
     }
 
     /**
@@ -94,7 +94,7 @@ public class PlanService {
             PlanEntity fresh = new PlanEntity();
             fresh.setSessionId(sessionId);
             fresh.setPlanVersion(nextVersion);
-            fresh.setQuestionCount(properties.plan().questionCount());
+            fresh.setQuestionCount(session.getQuestionCount());
             fresh.setStatus(PlanStatus.GENERATING.name());
             fresh.setCreatedAt(now);
             fresh.setUpdatedAt(now);
@@ -165,9 +165,8 @@ public class PlanService {
      * @param questionTypes 题型
      * @return 固定槽
      */
-    public List<PlanSlotView> buildFixedSlots(List<QuestionType> questionTypes) {
-        List<QuestionType> ordered = SlotPlanner.plan(EnumSet.copyOf(questionTypes),
-                properties.plan().questionCount());
+    public List<PlanSlotView> buildFixedSlots(List<QuestionType> questionTypes, int count) {
+        List<QuestionType> ordered = SlotPlanner.plan(EnumSet.copyOf(questionTypes), count);
         List<PlanSlotView> slots = new ArrayList<>(ordered.size());
         for (int index = 0; index < ordered.size(); index++) {
             int slotNo = index + 1;
@@ -177,6 +176,83 @@ public class PlanService {
                     null, null, 0, null, false));
         }
         return slots;
+    }
+
+    /**
+     * 窗口未开时补一道主问题。失败返回 null，调用方收尾，不重试。
+     *
+     * @param sessionId 会话 ID
+     * @return 新槽；生成或校验失败时返回 null
+     */
+    public PlanSlotView appendNextSlot(String sessionId) {
+        SessionEntity session = sessionMapper.findById(sessionId);
+        PlanEntity plan = planMapper.findLatest(sessionId);
+        if (session == null || plan == null) {
+            return null;
+        }
+        List<QuestionType> selected = parseTypes(session.getQuestionTypes());
+        if (selected.isEmpty()) {
+            return null;
+        }
+        int nextNo = planSlotMapper.listByVersion(sessionId, plan.getPlanVersion()).size() + 1;
+        List<QuestionType> sequence = SlotPlanner.plan(EnumSet.copyOf(selected), nextNo);
+        if (sequence.size() < nextNo) {
+            return null;
+        }
+        QuestionType type = sequence.get(nextNo - 1);
+        String focus = CompetencyCatalog.focus(type, nextNo);
+        String competency = CompetencyCatalog.competency(type, nextNo);
+        AgentDtos.PlanRequest request = new AgentDtos.PlanRequest(
+                session.getJobTitle(), session.getCompany(), session.getJdText(), session.getResumeText(),
+                session.getLanguage(),
+                List.of(new AgentDtos.SlotInput(nextNo, type, focus, competency)));
+        AgentDtos.PlanResponse response;
+        try {
+            response = agentClient.plan(request);
+        } catch (RuntimeException ex) {
+            log.warn("Continuation plan failed. sessionId={}", sessionId, ex);
+            return null;
+        }
+        PlanSlotView expected = new PlanSlotView(nextNo, type, focus, competency, null, null, 0, null, false);
+        PlanValidator.ValidationResult validation = planValidator.validate(
+                response, List.of(expected), session.getResumeText());
+        if (!validation.valid()) {
+            log.warn("Continuation plan invalid. sessionId={}, reason={}", sessionId, validation.reason());
+            return null;
+        }
+        PlanSlotView applied = planValidator.apply(List.of(expected), response).get(0);
+        OffsetDateTime now = OffsetDateTime.now();
+        PlanSlotEntity entity = new PlanSlotEntity();
+        entity.setSessionId(sessionId);
+        entity.setPlanVersion(plan.getPlanVersion());
+        entity.setSlotNo(applied.slotNo());
+        entity.setQuestionType(applied.questionType().name());
+        entity.setFocus(applied.focus());
+        entity.setCompetency(applied.competency());
+        entity.setQuestion(applied.question());
+        entity.setQuestionZh(applied.questionZh());
+        entity.setProfileHook(applied.profileHook());
+        entity.setFollowUpCount(0);
+        entity.setCompleted(false);
+        entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+        planSlotMapper.insert(entity);
+        planMapper.updateQuestionCount(sessionId, plan.getPlanVersion(), nextNo, now);
+        sessionMapper.updateQuestionCount(sessionId, nextNo, now);
+        return applied;
+    }
+
+    private static List<QuestionType> parseTypes(String questionTypes) {
+        List<QuestionType> types = new ArrayList<>();
+        if (questionTypes == null || questionTypes.isBlank()) {
+            return types;
+        }
+        for (String token : questionTypes.split(",")) {
+            if (!token.isBlank()) {
+                types.add(QuestionType.valueOf(token.trim()));
+            }
+        }
+        return types;
     }
 
     /**
@@ -201,7 +277,8 @@ public class PlanService {
      */
     public boolean applyPlan(String sessionId, PlanEntity plan, AgentDtos.PlanRequest request,
                              AgentDtos.PlanResponse response) {
-        List<PlanSlotView> expected = buildFixedSlots(toTypes(request));
+        int count = request.slots() == null ? 0 : request.slots().size();
+        List<PlanSlotView> expected = buildFixedSlots(toTypes(request), count);
         PlanValidator.ValidationResult validation = planValidator.validate(response, expected, request.resumeText());
         if (!validation.valid()) {
             log.warn("Plan validation failed, sessionId={}, reason={}", sessionId, validation.reason());

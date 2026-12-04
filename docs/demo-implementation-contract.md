@@ -77,7 +77,9 @@ DocumentParseStatus = SUCCESS | FAILED
 
 | 配置 | 默认值 | 是否 demo 验收固定值 |
 |---|---:|---|
-| `interview.plan.question-count` | `4` | 否；15 分钟这场的主问题数。页面用服务端给出的 `totalSlots`，不得写死 |
+| `interview.plan.min-questions` | `6` | 否；初始题数下限。页面用服务端给出的 `totalSlots`，不得写死 |
+| `interview.plan.question-seconds` | `90` | 否；用来算初始题数。15 分钟得到 10 道 |
+| `interview.plan.min-question-seconds` | `40` | 否；用来算含续题的上限。15 分钟得到 22 道 |
 | `interview.answer.silence-ms` | `5000` | 否；实际值写入本场诊断信息 |
 | `interview.plan.timeout-ms` | `10000` | 是超时行为；具体网络预算可调 |
 | `interview.plan.max-retries` | `3` | 是；表示首次调用失败后最多重试三次 |
@@ -91,7 +93,7 @@ DocumentParseStatus = SUCCESS | FAILED
 | `interview.camera.snapshot-minutes` | `5,10,15` | 否；只在摄像头仍开着且会话仍在进行时各截一张。15 分钟整场里通常只有第 5、10 分钟；第 15 分钟仅在正好走到结束前仍开着摄像头时拍摄 |
 | ticket TTL | `5 min` | 否；过期必须重新创建连接票据 |
 
-`question-count`、`silence-ms`、`duration-ms`、`max-chars` 都是配置，不是页面常量，也不是产品完整 story 的固定 AC。15 分钟对应默认 4 道主问题；追问不增加这个数。
+初始题数、`silence-ms`、`duration-ms`、`max-chars` 都是配置，不是页面常量，也不是产品完整 story 的固定 AC。15 分钟对应初始 10 道主问题，含续题最多 22 道；追问不增加这个数。续题后 `questionCount` 和 `totalSlots` 改成已经排出的槽数。
 
 ## 4. 总体链路和状态机
 
@@ -114,7 +116,8 @@ READY + POST /start
      -> ANSWER + followUpCount == 2：完成 slot，进入下一 slot
      -> ANSWER + NEXT，或 quote 对不上：完成 slot，不调用追问
      -> ANSWER + FOLLOW 且 quote 是上一答连续原文：同一 slot，写追问，成功后 followUpCount + 1
-  -> 最后 slot 的 ANSWER 或 POST /end
+  -> 最后 slot 的 ANSWER：窗口未开且未到上限则续 1 道再念
+     -> 否则，或 POST /end
      -> ENDING -> CLOSING -> REPORT_GENERATING
         -> READY（有回答）或 EMPTY（没有回答）
         -> FAILED（可重试报告任务）
@@ -152,23 +155,23 @@ READY + POST /start
 
 ### 4.4 结束与幂等
 
-`POST /end` 可在 `IN_PROGRESS` 或 `ENDING` 调用；重复调用返回当前状态，不重复创建 closing 或 report 任务。最后一个 slot 的有效回答会自动触发相同的 closing 流程；用户确认结束和自动结束使用同一状态机。
+`POST /end` 可在 `IN_PROGRESS` 或 `ENDING` 调用；重复调用返回当前状态，不重复创建 closing 或 report 任务。当前最后一个 slot 的有效回答，在收尾窗口未开且槽数低于上限时先续 1 道主问题；窗口已开、已到上限，或续题失败时，自动触发相同的 closing 流程。用户确认结束和自动结束使用同一状态机。
 
 ### 4.5 题量与排槽
 
-一场最长 15 分钟。默认主问题数是 4。这个数是进度分母；追问留在当前槽，不增加 `totalSlots`。模型不决定题数和顺序。
+一场最长 15 分钟。初始主问题数按本场时长计算，15 分钟默认是 10，不是写死的 4。这个数是开场时的进度分母；追问留在当前槽，不增加 `totalSlots`。窗口未开且未到上限时，最后一槽完成后会再补一道，`totalSlots` 加 1。模型不决定题数和顺序。
 
-排槽只使用用户勾选的题型，顺序固定为 Introductory、Behavioural、Technical：
+排槽只使用用户勾选的题型，顺序固定为 Introductory、Behavioural、Technical。下面的道数是初始题数，不是固定的 4：
 
-| 勾选 | 4 道主问题怎么排 |
+| 勾选 | 初始题怎么排 |
 |---|---|
-| 只有 Behavioural，或只有 Technical | 4 道都用这一类 |
-| Behavioural 和 Technical，没有 Introductory | 各 2 道。Behavioural 在前 |
-| 含 Introductory，另外只选了一类 | 第 1 槽是自我介绍，其余 3 道用那一类 |
-| Introductory、Behavioural、Technical 都选 | 1 道自我介绍 + 2 道 Behavioural + 1 道 Technical。自我介绍在第 1 槽 |
-| 只选 Introductory | 4 道都是自我介绍 |
+| 只有 Behavioural，或只有 Technical | 全部用这一类 |
+| Behavioural 和 Technical，没有 Introductory | 前一半向上取整是 Behavioural，其余是 Technical。Behavioural 在前 |
+| 含 Introductory，另外只选了一类 | 第 1 槽是自我介绍，其余用那一类 |
+| Introductory、Behavioural、Technical 都选 | 第 1 槽是自我介绍。其余前一半向上取整是 Behavioural，再往后是 Technical |
+| 只选 Introductory | 全部是自我介绍。只有第 1 槽口播固定的自我介绍邀请，后面的槽仍用模型写的问句 |
 
-只选 Introductory 时，自我介绍仍占满 4 槽。除此之外，自我介绍只占 1 槽，不把总数加成 5 道或 6 道。开场白里的题数取这次实际排出的槽数。
+只选 Introductory 时，自我介绍题型占满初始槽。除此之外，自我介绍只占第 1 槽，不另加题数。开场白里的题数取这次初始排出的槽数，续题不改写已经念过的开场白。
 
 ## 5. HTTP API 合同
 
@@ -300,7 +303,7 @@ POST /api/v1/interview/sessions/{sessionId}/start
   "startedAt": "2026-12-03T08:00:00Z",
   "durationMs": 900000,
   "cameraEnabled": false,
-  "questionCount": 4
+  "questionCount": 10
 }
 ```
 
@@ -685,3 +688,4 @@ S0 的“通不通”是人工运行结果；S5 的“已实现”是代码和�
 - `v1.3`：面试屏保留本场对话。文字整句追加，放在限高区域里滚动；视口贴底时跟随新内容，离开底部时显示回到底部。不逐字输出。打断仍只停未播完的音频。
 - `v1.4`：Agent 入参与后端 DTO 对齐。澄清和追问使用 `answerText`；回答小节使用字符串 `answerText`；截图使用 `mimeType`。模型超时落在后端读超时之内。
 - `v1.5`：放宽 Agent 链路超时。后端 `interview.plan.timeout-ms` 3000→10000，`dialogue-read-timeout-ms` 3000→12000，`summary-read-timeout-ms` 8000→15000，`report-read-timeout-ms` 15000→25000；Agent 内部模型超时对应改为 9s / 10.5s / 13.5s / 23s。原因是实测模型单次往返 ≥2.6s，原 2.5s 预算在模型返回前就触发，后端 3.0s 又比 Agent 只多 0.5s，Agent 来不及返回结构化错误就被掐线，最终被重试 3 次打成 `PLAN_FAILED`。层级要求：后端读超时 > Agent 内部超时，留 ≥1000ms 余量。
+- `v1.6`：初始主问题数改为按本场时长计算。去掉 `interview.plan.question-count`。15 分钟默认 10 道，含续题上限 22 道。最后一槽完成时，收尾窗口未开且未到上限则再补 1 道。勾了自我介绍时，只有第 1 槽口播固定邀请。

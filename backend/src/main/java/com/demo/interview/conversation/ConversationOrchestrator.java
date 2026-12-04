@@ -9,10 +9,14 @@ import com.demo.interview.common.type.PlanStatus;
 import com.demo.interview.common.type.ReportStatus;
 import com.demo.interview.common.type.SpeechMode;
 import com.demo.interview.common.type.TranscriptSource;
+import com.demo.interview.common.type.QuestionType;
 import com.demo.interview.common.type.TurnKind;
 import com.demo.interview.plan.domain.PlanSlotView;
 import com.demo.interview.plan.domain.PlanSnapshot;
+import com.demo.interview.plan.service.IntroPrompt;
 import com.demo.interview.plan.service.PlanQueryService;
+import com.demo.interview.plan.service.PlanService;
+import com.demo.interview.plan.service.QuestionBudget;
 import com.demo.interview.realtime.event.EventPayloads;
 import com.demo.interview.realtime.event.ServerEvent;
 import com.demo.interview.realtime.event.SessionEventHub;
@@ -32,6 +36,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -59,6 +64,7 @@ public class ConversationOrchestrator {
     private final SessionExecutorRegistry executorRegistry;
     private final SessionService sessionService;
     private final PlanQueryService planQueryService;
+    private final PlanService planService;
     private final TurnProcessor turnProcessor;
     private final SpeechChannelFactory speechChannelFactory;
     private final IdGenerator idGenerator;
@@ -72,6 +78,7 @@ public class ConversationOrchestrator {
                                     SessionExecutorRegistry executorRegistry,
                                     SessionService sessionService,
                                     PlanQueryService planQueryService,
+                                    PlanService planService,
                                     TurnProcessor turnProcessor,
                                     SpeechChannelFactory speechChannelFactory,
                                     IdGenerator idGenerator,
@@ -84,6 +91,7 @@ public class ConversationOrchestrator {
         this.executorRegistry = executorRegistry;
         this.sessionService = sessionService;
         this.planQueryService = planQueryService;
+        this.planService = planService;
         this.turnProcessor = turnProcessor;
         this.speechChannelFactory = speechChannelFactory;
         this.idGenerator = idGenerator;
@@ -314,9 +322,11 @@ public class ConversationOrchestrator {
         }
 
         String openingTurnId = idGenerator.turnId();
-        String openingText = buildOpeningText(session.getJobTitle(), slots.size());
+        boolean introductory = first.questionType() == QuestionType.INTRODUCTORY;
+        String openingText = buildOpeningText(session.getJobTitle(), slots.size(), introductory);
         publishAiState(sessionId, AiState.SPEAKING, openingTurnId);
-        publishAiText(sessionId, TurnKind.OPENING, openingText, buildOpeningZh(session.getJobTitle(), slots.size()),
+        publishAiText(sessionId, TurnKind.OPENING, openingText,
+                buildOpeningZh(session.getJobTitle(), slots.size(), introductory),
                 openingTurnId);
         speak(sessionId, runtime, openingTurnId, openingText, SessionRuntime.PromptKind.OPENING,
                 () -> askCurrentQuestion(sessionId, false));
@@ -364,7 +374,10 @@ public class ConversationOrchestrator {
             return;
         }
         SessionRuntime.HoldPhase phase = runtime.holdPhase();
-        if (phase != SessionRuntime.HoldPhase.PROMPTING && phase != SessionRuntime.HoldPhase.COLLECTING) {
+        if (phase != SessionRuntime.HoldPhase.COLLECTING) {
+            return;
+        }
+        if (runtime.overlapsSealed(text)) {
             return;
         }
         runtime.getOrCreatePendingUserTurnId(idGenerator::turnId);
@@ -421,6 +434,11 @@ public class ConversationOrchestrator {
             deferred.run();
             return;
         }
+        if (runtime.deferPartialCommit()) {
+            int next = runtime.bumpSilenceGeneration();
+            scheduleCommit(sessionId, next);
+            return;
+        }
         String text = runtime.takeAnswer();
         if (text == null || text.isBlank()) {
             if (deferred != null) {
@@ -457,7 +475,11 @@ public class ConversationOrchestrator {
                 sessionId, turnId, roundNo, text, effectiveSource);
         switch (outcome.kind()) {
             case CLARIFICATION, FOLLOW_UP, NEXT_QUESTION -> speakOutcome(sessionId, outcome);
-            case ENDING -> requestEnding(sessionId);
+            case ENDING -> {
+                if (!extendInterview(sessionId, runtime)) {
+                    requestEnding(sessionId);
+                }
+            }
             case ERROR -> {
                 publishAiState(sessionId, AiState.LISTENING, turnId);
                 runtime.beginCollecting();
@@ -793,15 +815,54 @@ public class ConversationOrchestrator {
         };
     }
 
-    private static String buildOpeningText(String jobTitle, int totalSlots) {
-        String role = jobTitle == null || jobTitle.isBlank() ? "" : " for the " + jobTitle + " role";
-        return "Welcome. Let's begin the interview" + role + ". I will ask you " + totalSlots
-                + " questions. Please answer in English.";
+    private boolean extendInterview(String sessionId, SessionRuntime runtime) {
+        if (runtime.isWrapUpLatched() || runtime.isClosingStarted()) {
+            return false;
+        }
+        SessionEntity session = sessionService.find(sessionId);
+        long duration = session == null || session.getDurationMs() == null || session.getDurationMs() <= 0
+                ? properties.session().durationMs() : session.getDurationMs();
+        int initial = session == null || session.getQuestionCount() == null || session.getQuestionCount() <= 0
+                ? QuestionBudget.initialCount(duration, properties.plan().minQuestions(),
+                properties.plan().questionSeconds())
+                : session.getQuestionCount();
+        int cap = QuestionBudget.maximumCount(duration, initial, properties.plan().minQuestionSeconds());
+        if (runtime.getSlots().size() >= cap) {
+            return false;
+        }
+        PlanSlotView slot = planService.appendNextSlot(sessionId);
+        if (slot == null || slot.question() == null || slot.question().isBlank()) {
+            return false;
+        }
+        List<PlanSlotView> slots = new ArrayList<>(runtime.getSlots());
+        slots.add(slot);
+        runtime.setSlots(slots);
+        runtime.setTotalSlots(slots.size());
+        runtime.setCurrentSlotIndex(slots.size() - 1);
+        runtime.setFollowUpCount(slot.followUpCount());
+        runtime.setOpenGap(slot.openGap());
+        runtime.setCurrentQuestionText(slot.question());
+        runtime.resetSlotAnswered();
+        String turnId = idGenerator.turnId();
+        publishAiState(sessionId, AiState.SPEAKING, turnId);
+        publishQuestion(sessionId, runtime, slot, TurnKind.QUESTION, slot.question(),
+                displayZh(slot.questionZh()), runtime.getFollowUpCount(), turnId);
+        speak(sessionId, runtime, turnId, slot.question(), SessionRuntime.PromptKind.QUESTION,
+                () -> finishAiTurn(sessionId, runtime, turnId));
+        return true;
     }
 
-    private static String buildOpeningZh(String jobTitle, int totalSlots) {
+    private static String buildOpeningText(String jobTitle, int totalSlots, boolean introductory) {
+        String role = jobTitle == null || jobTitle.isBlank() ? "" : " for the " + jobTitle + " role";
+        String text = "Welcome. Let's begin the interview" + role + ". I will ask you " + totalSlots
+                + " questions. Please answer in English.";
+        return introductory ? text + IntroPrompt.OPENING_CLAUSE : text;
+    }
+
+    private static String buildOpeningZh(String jobTitle, int totalSlots, boolean introductory) {
         String role = jobTitle == null || jobTitle.isBlank() ? "" : "，岗位是 " + jobTitle.trim();
-        return "欢迎。面试现在开始" + role + "。我会问 " + totalSlots + " 个问题。请用英文回答。";
+        String text = "欢迎。面试现在开始" + role + "。我会问 " + totalSlots + " 个问题。请用英文回答。";
+        return introductory ? text + IntroPrompt.OPENING_CLAUSE_ZH : text;
     }
 
     private static String displayZh(String value) {
@@ -939,13 +1000,12 @@ public class ConversationOrchestrator {
         if (turnId != null && turnId.equals(runtime.getCurrentSpeechTurnId())) {
             runtime.setCurrentSpeechTurnId(null);
         }
-        Runnable pending = runtime.takePendingSpeech(turnId);
         if (!cancelled) {
-            if (pending != null) {
-                runAfter(sessionId, pending);
-            }
+            runtime.markPlaybackReady(turnId);
             return;
         }
+        runtime.clearPlaybackReady(turnId);
+        Runnable pending = runtime.takePendingSpeech(turnId);
         SessionRuntime.PromptKind kind = runtime.promptKind();
         if (kind == SessionRuntime.PromptKind.CLOSING) {
             if (pending != null) {
@@ -953,10 +1013,38 @@ public class ConversationOrchestrator {
             }
             return;
         }
+        runtime.discardAnswer();
+        runtime.clearPendingUserTurnId();
         if (kind == SessionRuntime.PromptKind.OPENING && pending != null) {
             runtime.deferOpening(pending);
         }
         listenAndCollect(sessionId, runtime, turnId);
+    }
+
+    /**
+     * 页面把这一轮音频播完。同一 turnId 只执行一次挂起动作。
+     *
+     * @param sessionId 会话 ID
+     * @param turnId    轮次
+     */
+    public void onPlaybackDone(String sessionId, String turnId) {
+        if (turnId == null || turnId.isBlank()) {
+            return;
+        }
+        executorRegistry.submit(sessionId, () -> applyPlaybackDone(sessionId, turnId));
+    }
+
+    private void applyPlaybackDone(String sessionId, String turnId) {
+        SessionRuntime runtime = runtimeRegistry.get(sessionId);
+        if (runtime == null || !runtime.claimPlayback(turnId)) {
+            return;
+        }
+        runtime.discardAnswer();
+        runtime.clearPendingUserTurnId();
+        Runnable pending = runtime.takePendingSpeech(turnId);
+        if (pending != null) {
+            runAfter(sessionId, pending);
+        }
     }
 
     private void listenAndCollect(String sessionId, SessionRuntime runtime, String turnId) {

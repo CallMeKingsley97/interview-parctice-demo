@@ -24,7 +24,11 @@ export class PlayerQueue {
   private playTurn: string | null = null;
   private cancelledTurn: string | null = null;
   lastPlayedAudioSeq = -1;
+  onPlaybackDone: ((turnId: string) => void) | null = null;
   private begun = new Set<string>();
+  private releaseTurn: string | null = null;
+  private releaseAfterSeq = -1;
+  private released = new Set<string>();
 
   attach(ctx: AudioContext) {
     this.ctx = ctx;
@@ -43,14 +47,23 @@ export class PlayerQueue {
     this.begun.add(turnId);
     this.playTurn = turnId;
     this.cancelledTurn = null;
+    this.releaseTurn = null;
+    this.releaseAfterSeq = -1;
     this.expected = 0;
     this.pending.clear();
     this.gapSince = 0;
     this.lastPlayedAudioSeq = -1;
   }
 
-  endTurn(cancelled: boolean) {
-    if (cancelled) this.stop(true);
+  endTurn(cancelled: boolean, lastSeq = -1) {
+    if (cancelled) {
+      this.releaseTurn = null;
+      this.stop(true);
+      return;
+    }
+    this.releaseTurn = this.playTurn;
+    this.releaseAfterSeq = lastSeq;
+    this.maybeRelease();
   }
 
   pushChunk(message: { turnId?: string; seq?: number; encoding?: string; dataBase64?: string }) {
@@ -97,6 +110,7 @@ export class PlayerQueue {
       this.expected += 1;
       this.gapSince = 0;
     }
+    this.maybeRelease();
     if (!this.pending.size) return;
     const oldest = Math.min(...this.pending.keys());
     if (!this.gapSince) this.gapSince = performance.now();
@@ -123,7 +137,19 @@ export class PlayerQueue {
     this.sources.push(source);
     source.onended = () => {
       this.sources = this.sources.filter((item) => item !== source);
+      this.maybeRelease();
     };
     if (seq > this.lastPlayedAudioSeq) this.lastPlayedAudioSeq = seq;
+  }
+
+  private maybeRelease() {
+    const turnId = this.releaseTurn;
+    if (!turnId || turnId !== this.playTurn || this.released.has(turnId)) return;
+    if (this.expected <= this.releaseAfterSeq) return;
+    if (this.pending.size > 0 || this.sources.length > 0) return;
+    if (this.ctx && this.playTime > this.ctx.currentTime + 0.02) return;
+    this.releaseTurn = null;
+    this.released.add(turnId);
+    this.onPlaybackDone?.(turnId);
   }
 }

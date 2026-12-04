@@ -6,6 +6,7 @@ import com.demo.interview.common.type.QuestionType;
 import com.demo.interview.common.type.SpeechMode;
 import com.demo.interview.plan.domain.PlanSlotView;
 import com.demo.interview.plan.service.PlanQueryService;
+import com.demo.interview.plan.service.PlanService;
 import com.demo.interview.realtime.event.SessionEventHub;
 import com.demo.interview.realtime.session.SessionExecutorRegistry;
 import com.demo.interview.realtime.session.SessionRuntime;
@@ -65,6 +66,7 @@ class OrchestratorSpeechFallbackTest {
                 executorRegistry,
                 sessionService,
                 planQueryService,
+                Mockito.mock(PlanService.class),
                 Mockito.mock(TurnProcessor.class),
                 speechChannelFactory,
                 Mockito.mock(IdGenerator.class),

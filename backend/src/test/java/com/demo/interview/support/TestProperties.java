@@ -17,7 +17,7 @@ public final class TestProperties {
     /** 合同 3.2 默认值 + application.yml 内部配置。 */
     public static InterviewProperties defaults() {
         return new InterviewProperties(
-                new InterviewProperties.Plan(4, 10000, 3, 4, 8, 32),
+                new InterviewProperties.Plan(6, 90, 40, 10000, 3, 4, 8, 32),
                 new InterviewProperties.Answer(5000),
                 new InterviewProperties.Document(5242880, 20000),
                 new InterviewProperties.Speech(SpeechMode.B1, true, true, 8, 16, 128),

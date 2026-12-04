@@ -18,6 +18,7 @@ import com.demo.interview.common.type.SpeechMode;
 import com.demo.interview.plan.domain.PlanEntity;
 import com.demo.interview.plan.repository.PlanMapper;
 import com.demo.interview.plan.service.PlanService;
+import com.demo.interview.plan.service.QuestionBudget;
 import com.demo.interview.session.api.dto.ConnectionInfo;
 import com.demo.interview.session.api.dto.CreateSessionRequest;
 import com.demo.interview.session.api.dto.CreateSessionResponse;
@@ -126,11 +127,13 @@ public class SessionService {
         session.setSessionStatus(SessionStatus.CREATED.name());
         session.setPlanStatus(PlanStatus.GENERATING.name());
         session.setReportStatus(ReportStatus.NONE.name());
-        session.setQuestionCount(properties.plan().questionCount());
+        int questionCount = QuestionBudget.initialCount(properties.session().durationMs(),
+                properties.plan().minQuestions(), properties.plan().questionSeconds());
+        session.setQuestionCount(questionCount);
         session.setDurationMs(properties.session().durationMs());
         session.setSilenceMs((int) properties.answer().silenceMs());
         session.setCameraEnabled(Boolean.TRUE.equals(request.cameraEnabled()));
-        session.setConfigSnapshot(jsonCodec.toJson(configSnapshot()));
+        session.setConfigSnapshot(jsonCodec.toJson(configSnapshot(questionCount)));
         session.setVersion(0);
         session.setCreatedAt(now);
         session.setUpdatedAt(now);
@@ -139,7 +142,7 @@ public class SessionService {
         PlanEntity plan = new PlanEntity();
         plan.setSessionId(sessionId);
         plan.setPlanVersion(1);
-        plan.setQuestionCount(properties.plan().questionCount());
+        plan.setQuestionCount(questionCount);
         plan.setStatus(PlanStatus.GENERATING.name());
         plan.setCreatedAt(now);
         plan.setUpdatedAt(now);
@@ -371,8 +374,9 @@ public class SessionService {
         });
     }
 
-    private Map<String, Object> configSnapshot() {        Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("questionCount", properties.plan().questionCount());
+    private Map<String, Object> configSnapshot(int questionCount) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("questionCount", questionCount);
         snapshot.put("durationMs", properties.session().durationMs());
         snapshot.put("silenceMs", properties.answer().silenceMs());
         snapshot.put("snapshotMinutes", properties.camera().snapshotMinutes());

@@ -52,7 +52,9 @@ management:
 interview:
   public-base-url: ${PUBLIC_BASE_URL:}
   plan:
-    question-count: 4
+    min-questions: 6
+    question-seconds: 90
+    min-question-seconds: 40
     timeout-ms: 10000
     max-retries: 3
     pool-core: 4

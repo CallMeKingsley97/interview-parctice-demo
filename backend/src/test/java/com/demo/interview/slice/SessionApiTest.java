@@ -57,7 +57,7 @@ class SessionApiTest extends IntegrationTestBase {
         waitForPlanReady(sessionId);
         Integer slots = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM interview_plan_slot WHERE session_id = ?", Integer.class, sessionId);
-        assertThat(slots).isEqualTo(4);
+        assertThat(slots).isEqualTo(10);
     }
 
     @Test
@@ -71,7 +71,7 @@ class SessionApiTest extends IntegrationTestBase {
         assertThat(view.path("sessionId").asText()).isEqualTo(sessionId);
         assertThat(view.path("jobTitle").asText()).isEqualTo("Data Engineer");
         assertThat(view.path("company").asText()).isEqualTo("ACME");
-        assertThat(view.path("questionCount").asInt()).isEqualTo(4);
+        assertThat(view.path("questionCount").asInt()).isEqualTo(10);
         assertThat(view.has("jdText")).isFalse();
         assertThat(view.has("resumeText")).isFalse();
     }

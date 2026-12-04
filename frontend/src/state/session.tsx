@@ -203,6 +203,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (eventsWs.current?.readyState === WebSocket.OPEN) eventsWs.current.send(JSON.stringify(frame));
   }
 
+  player.current.onPlaybackDone = (turnId) => {
+    clientSeq.current += 1;
+    sendEvent({ type: "PLAYBACK_DONE", clientSeq: clientSeq.current, payload: { turnId } });
+  };
+
   function maybeLeave() {
     const current = stateRef.current;
     const terminal = current.reportStatus === "READY" || current.reportStatus === "EMPTY" || current.reportStatus === "FAILED";
@@ -237,7 +242,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (event.type === "TTS_END") {
-      player.current.endTurn(Boolean(event.payload?.cancelled));
+      const lastSeq = event.payload?.lastSeq;
+      player.current.endTurn(Boolean(event.payload?.cancelled), typeof lastSeq === "number" ? lastSeq : -1);
       if (stateRef.current.ending) closingSpoken.current = true;
       maybeLeave();
       return;

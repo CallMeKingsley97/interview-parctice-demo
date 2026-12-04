@@ -34,7 +34,7 @@
 
 - 题号用 `QUESTION.slotNo / totalSlots`。追问和澄清留在当前格。
 - 倒计时用 `POST /start` 返回的 `startedAt + durationMs`。到 0 保持 `0:00`，不自动切题，不自动结束。
-- `questionCount`、`durationMs` 不在页面写死。演示默认 15 分钟、4 道主问题，只用于没有服务端值时的说明，不用于开场之后的显示。
+- `questionCount`、`durationMs` 不在页面写死。演示默认 15 分钟、初始 10 道主问题，续题后以服务端 `totalSlots` 为准。只用于没有服务端值时的说明，不用于开场之后的显示。
 - `SPEECH_MODE` 的最后一帧覆盖创建响应里的意向模式。降级后徽标改成 `B1`，并写明已从 live voice 切到 standard voice。
 - 没有 partial 也要显示 final。页面不得等临时字幕才往下走。
 

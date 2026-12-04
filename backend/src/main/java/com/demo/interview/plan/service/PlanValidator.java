@@ -99,17 +99,18 @@ public class PlanValidator {
         for (int index = 0; index < expected.size(); index++) {
             PlanSlotView base = expected.get(index);
             AgentDtos.SlotOutput output = response.slots().get(index);
+            boolean introductory = base.slotNo() == 1 && base.questionType() == QuestionType.INTRODUCTORY;
             applied.add(new PlanSlotView(
                     base.slotNo(),
                     base.questionType(),
                     base.focus(),
                     base.competency(),
-                    output.question(),
+                    introductory ? IntroPrompt.QUESTION : output.question(),
                     output.profileHook() == null || output.profileHook().isBlank() ? null : output.profileHook(),
                     base.followUpCount(),
                     base.openGap(),
                     base.completed(),
-                    displayZh(output.textZh())));
+                    introductory ? IntroPrompt.QUESTION_ZH : displayZh(output.textZh())));
         }
         return applied;
     }
