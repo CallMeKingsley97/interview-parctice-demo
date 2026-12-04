@@ -199,3 +199,112 @@ agent/
 1. 三端空骨架能各自启动，`/healthz` 通，nginx 同源代理验证通过；
 2. 按 S1 → S5 填功能：音频 WS → 计划 → 编排 → 报告 → B2；
 3. 每一阶段仍以合同第 12 节验收为准，与工程结构无关。
+
+## 10. 并发模型与容量
+
+### 10.1 执行器与有界队列
+
+| 执行器 | core/max | 队列 | 拒绝策略 | 用途 |
+|---|---:|---:|---|---|
+| `conversationExecutor` | 32/64 | 256 | Abort | 会话回合 worker 池 |
+| 每会话串行队列 | — | 16 | 丢弃并告警 | 同会话回合严格串行 |
+| `planExecutor` | 4/8 | 32 | 置计划 FAILED | 异步计划生成 |
+| `reportExecutor` | 4/8 | 32 | 置报告 FAILED | 报告、小节、截图分析 |
+| `ttsExecutor` | 8/16 | 128 | 返回语音错误 | B1 同步合成/缓冲 |
+| `scheduler` | 2 | — | — | 连接 watchdog、过期清理 |
+| Agent 信号量 | 64 permits | — | 3s 获取超时 | 全局 Agent 并发上限 |
+| Hikari | max 20 / min 5 | — | 3s 连接超时 | 短事务 |
+
+- 每个 session 在 `SessionExecutorRegistry` 中持有独立 MPSC 队列与 `running` 标志；worker 从全局 `conversationExecutor` 取任务，同一 session 同时最多一个任务，不同 session 完全并行。
+- 控制动作（`PING`/`PONG`、`BARGE_IN`、`cancelTurn`）不进入会话队列，直接在 WS 线程处理，保证打断及时；业务回合（final transcript、计划、报告）进入有界队列。
+- 全局不使用 `synchronized` 大锁，只使用 `ConcurrentHashMap`、`AtomicBoolean/AtomicLong` 与数据库 CAS。
+
+### 10.2 竞态与幂等
+
+| 场景 | 机制 |
+|---|---|
+| start | CAS `CREATED → IN_PROGRESS` 并带 `version`；重复 IN_PROGRESS 返回已存 `startedAt` |
+| end | CAS `IN_PROGRESS → ENDING`；ENDING/COMPLETED 幂等返回；报告 FAILED 且 ENDING 时允许 `/end` 重试报告 |
+| plan retry | CAS `FAILED → GENERATING` 且 `plan_version+1`；GENERATING 幂等 202 |
+| slot 追问计数 | `UPDATE ... SET follow_up_count=follow_up_count+1, open_gap=COALESCE(open_gap,?) WHERE ... AND follow_up_count=? AND completed=FALSE` |
+| slot 完成 | `UPDATE ... SET completed=TRUE WHERE ... AND follow_up_count=? AND completed=FALSE` |
+| transcript seq | 每 session `TranscriptSequencer` 原子递增 + DB `uk(session_id,seq)` 兜底；写入经会话串行执行器 |
+| 同一 turn 重放 | `TurnRegistry`（sessionId+turnId）缓存分类/追问结果，重复直接返回，不重复计数 |
+| report | `uk_report_session(session_id)` + 状态 CAS，重复任务不产生第二份 |
+| snapshot | `uk_snapshot_session_minute`，DuplicateKey 直接 202 幂等 |
+| ticket | `TicketService.consume` 原子 CAS，一次性 |
+
+### 10.3 WebSocket 背压与限流
+
+| 项 | 默认值 | 行为 |
+|---|---:|---|
+| 事件 outbox | 256 帧 | 满则关闭并返回 fatal `INTERNAL_ERROR` |
+| 音频 outbox | 256 块 | 满则关闭，不静默丢 TTS chunk |
+| WS 发送时间/缓冲 | 10s / 512 KB | 超限关闭，防 OOM |
+| 事件连接空闲超时 | 90s | 客户端每 25–30s PING |
+| 音频连接空闲超时 | 60s | 连续无上行帧关闭 |
+| 单会话上行限流 | 25 帧/s，突发 50 | `AudioFrameLimiter` 令牌桶，超限丢弃并计数 |
+| PCM 帧长 | 1280 字节（40ms/16k/mono） | 非 1280 丢弃并计数 |
+| 文本帧 / 二进制帧上限 | 64 KB / 8 KB | 超限关闭连接 |
+
+## 11. 容量参数默认值（100 场目标）
+
+| 参数 | 默认值 | 说明 |
+|---|---:|---|
+| `interview.capacity.max-active-sessions` | 128 | 创建时准入；超出 503 `INTERNAL_ERROR` |
+| `interview.capacity.audio-frames-per-second` | 25 | 每会话 |
+| `interview.capacity.audio-burst` | 50 | 每会话令牌桶 |
+| `interview.agent.max-concurrent-calls` | 64 | 100 场同答时请求数 >100，以 3s 等待 + 超时失败兜底 |
+| `interview.conversation.pool-core/max/queue` | 32/64/256 | 全局会话 worker |
+| `interview.conversation.per-session-queue` | 16 | 单会话积压 |
+| `interview.plan.pool-core/max/queue` | 4/8/32 | 计划生成 |
+| `interview.report.pool-core/max/queue` | 4/8/32 | 报告、小节、截图 |
+| `interview.speech.tts-pool-core/max/queue` | 8/16/128 | B1 合成 |
+| `interview.ws.event-outbox` / `audio-outbox` | 256 / 256 | 连接级有界 |
+| `interview.ws.event-idle-ms` / `audio-idle-ms` | 90000 / 60000 | 心跳超时 |
+| `interview.ticket.ttl-seconds` | 300 | 合同 3.2 |
+| `interview.session.duration-ms` | 900000 | 合同 3.2 |
+| Hikari `maximum-pool-size` | 20 | 短事务，不随会话线性增长 |
+| JVM 堆（容量测试） | `-Xmx1g` | 100 场内存基线 |
+
+内存估算：100 场 ×（事件 outbox 256 × 约 1 KB + 音频 outbox 256 × 3.2 KB + 单轮 TTS 缓冲上限 4 MB、典型约 320 KB）≈ 60–120 MB；叠加 Spring 容器、线程栈与 20 条 DB 连接后，1 GB 堆内可控。
+
+## 12. 压测口径
+
+### 12.1 场景与指标
+
+| 项 | 口径 |
+|---|---|
+| 并发会话 | 100 场，每场 2 条 WebSocket（events + audio） |
+| 上行帧 | 每会话 25 帧/s，持续 10s，共 25,000 帧 |
+| JVM | `-Xmx1g` |
+| 观测 | p95 帧处理时延、帧丢弃率、WS 错误率、堆与 GC、跨会话串扰 |
+
+### 12.2 阈值
+
+| 指标 | 阈值 |
+|---|---|
+| p95 帧处理时延 | < 50 ms |
+| 帧丢弃率 | < 0.1% |
+| WS 错误率 | 0 |
+| OOM | 无 |
+| 跨会话串扰 | 无（seq 单调且不重复、追问计数独立、报告不串场） |
+
+### 12.3 执行与观测
+
+```bash
+# 1. 以容量测试堆启动后端
+JAVA_TOOL_OPTIONS="-Xmx1g" mvn -q -DskipTests spring-boot:run
+
+# 2. 运行容量烟雾测试（100 会话 × 25 帧/s × 10s）
+mvn -q test -Dgroups=capacity
+
+# 3. 观测
+curl -s http://localhost:8080/actuator/metrics/interview.sessions.active
+curl -s http://localhost:8080/actuator/metrics/interview.ws.connections
+curl -s http://localhost:8080/actuator/metrics/interview.audio.frames
+curl -s http://localhost:8080/actuator/metrics/interview.turn.queue.depth
+curl -s http://localhost:8080/actuator/prometheus | grep -E 'interview_(audio|ws|turn|report)'
+```
+
+验收记录需同时保存 p95、丢弃率、WS 错误率、堆峰值与 GC 次数；任一阈值不达标即视为容量不通过，按执行器/队列/限流参数定位瓶颈。

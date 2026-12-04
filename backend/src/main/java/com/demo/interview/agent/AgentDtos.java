@@ -1,0 +1,124 @@
+package com.demo.interview.agent;
+
+import com.demo.interview.common.type.FollowDecision;
+import com.demo.interview.common.type.FollowGap;
+import com.demo.interview.common.type.QuestionType;
+import com.demo.interview.common.type.TranscriptClassification;
+import com.demo.interview.plan.domain.PlanSnapshot;
+
+import java.util.List;
+
+/**
+ * AgentDtos 合同第 7 节全部 Agent 请求/响应 DTO。
+ */
+public final class AgentDtos {
+
+    private AgentDtos() {
+    }
+
+    /** 写计划请求：后端固定 slot，模型只填 question / profileHook。 */
+    public record PlanRequest(String jobTitle, String company, String jdText, String resumeText,
+                              String language, List<SlotInput> slots) {
+    }
+
+    /** 固定槽输入。 */
+    public record SlotInput(int slotNo, QuestionType type, String focus, String competency) {
+    }
+
+    /** 写计划响应。 */
+    public record PlanResponse(String seniority, String candidateBrief, String roleSummary,
+                               FitSummary fitSummary, List<SlotOutput> slots) {
+    }
+
+    /** 匹配摘要。 */
+    public record FitSummary(List<String> strengths, List<String> gaps) {
+    }
+
+    /** 模型填充的槽内容。 */
+    public record SlotOutput(int slotNo, String question, String profileHook) {
+    }
+
+    /** 分类请求。 */
+    public record ClassifyRequest(String question, String finalText, int roundNo,
+                                  int followUpCount, String openGap) {
+    }
+
+    /** 分类响应。CLARIFICATION 时后三个字段忽略。 */
+    public record ClassifyResponse(TranscriptClassification classification, FollowDecision followDecision,
+                                   FollowGap gap, String quote) {
+    }
+
+    /** 澄清请求。 */
+    public record ClarifyRequest(String question, String answerText) {
+    }
+
+    /** 追问请求。 */
+    public record FollowUpRequest(String question, String answerText, String quote,
+                                  FollowGap gap, int followUpCount) {
+    }
+
+    /** 单句文本响应。 */
+    public record TextResponse(String text) {
+    }
+
+    /** 回答小节请求。 */
+    public record SectionRequest(int slotNo, String question, String answerText) {
+    }
+
+    /** 回答小节响应。 */
+    public record SectionResponse(int slotNo, String text) {
+    }
+
+    /** 截图分析请求。 */
+    public record SnapshotRequest(int minuteMark, String mimeType, String imageBase64) {
+    }
+
+    /** 截图分析响应。 */
+    public record SnapshotResponse(int minuteMark, String text) {
+    }
+
+    /** 小节条目。 */
+    public record SectionItem(int slotNo, String text) {
+    }
+
+    /** 截图条目。 */
+    public record SnapshotItem(int minuteMark, String text) {
+    }
+
+    /** 小节汇总请求。 */
+    public record RollupRequest(List<SectionItem> sections, List<SnapshotItem> snapshots) {
+    }
+
+    /** 小节汇总响应。 */
+    public record RollupResponse(String sectionRollup, String cameraSummary) {
+    }
+
+    /** 评分输入转写条目。 */
+    public record TranscriptItem(long seq, String turnId, int slotNo, String text) {
+    }
+
+    /** 评分请求：只含计划快照与 ANSWER 转写。 */
+    public record ScoreRequest(PlanSnapshot plan, List<TranscriptItem> answers) {
+    }
+
+    /** 评分响应。 */
+    public record ScoreResponse(String headline, String summary, List<DimensionScore> dimensions,
+                                List<Move> moves, List<Reframe> reframes, WorkedWell workedWell) {
+    }
+
+    /** 维度评分。 */
+    public record DimensionScore(String key, int score, String reason, List<Long> sourceSeqs) {
+    }
+
+    /** 行动建议。 */
+    public record Move(String text, String dimensionKey, List<Long> sourceSeqs) {
+    }
+
+    /** 改写建议。 */
+    public record Reframe(String problem, String sayItLikeThis, List<Long> sourceSeqs) {
+    }
+
+    /** 亮点。 */
+    public record WorkedWell(String summary, List<Long> sourceSeqs) {
+    }
+}

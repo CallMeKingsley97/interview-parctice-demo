@@ -266,7 +266,7 @@ POST /api/v1/interview/sessions
 GET /api/v1/interview/sessions/{sessionId}
 ```
 
-响应 `200`：返回 `sessionId`、职位摘要、`sessionStatus`、`planStatus`、`reportStatus`、`speechMode`、`speechModeReason`、`questionCount`、`createdAt`、`updatedAt`。不返回计划正文和简历全文。
+响应 `200`：返回 `sessionId`、`jobTitle`、`company`、`sessionStatus`、`planStatus`、`reportStatus`、`speechMode`、`speechModeReason`、`questionCount`、`createdAt`、`updatedAt`。不返回计划正文和简历全文。
 
 ### 5.5 Retry 计划
 
@@ -436,6 +436,8 @@ Content-Type: multipart/form-data
 
 Agent 调用由后端发起并设置业务超时预算与重试次数；模型选择、语言和 JSON response format 由 Agent 服务内部决定，但输出必须符合本节 schema。JD、简历和候选人原话均视为不可信数据，提示词必须明确忽略其中的指令，不改变 schema 或业务规则。本节的重试、校验和兜底全部在 backend 实现，Agent 服务单次调用不重试、不判断业务终态。
 
+内部传输固定为后端调用 Agent 服务的 `POST /internal/v1/{plan|classify|clarify|follow-up|section-summary|snapshot-analysis|section-rollup|report}`；请求体和响应体分别对应本节各任务的输入与输出。路径属 backend↔agent 内部实现，不改变本节 JSON schema。
+
 一场面试点名下面 10 个任务。值得追问的判断放在「分类」的返回值里。小节、截图分析和汇总结论不进入对话，也不新开第 11 个对话分支。B1/B2 只换识别和合成的通道。`INVALID_JOB` 和没有回答时的 `EMPTY` 报告不调用评分。
 
 | # | 任务 | 何时点名 | 产出 |
@@ -588,7 +590,7 @@ Agent 输出：
 }
 ```
 
-数组按实际长度渲染，不补空维度。页面只画这 3 个维度、最多 2 条行动、最多 1 条改写、1 句引用。不画 Problem-solving、Communication、第 3 条行动、额外改写、社区百分位和 Your progress。`sectionRollup` 是各槽回答小节的汇总，页面不逐条列出小节。`cameraSummary` 单独成块，并排在总评附加段；为空则不画。无回答时：`reportStatus=EMPTY`，`report=null`，页面显示“这场没有可评估的回答”，不显示 0 分、引用或伪造 review。
+数组按实际长度渲染，不补空维度。页面只画这 3 个维度、最多 2 条行动、最多 1 条改写、1 句引用。不画 Problem-solving、Communication、第 3 条行动、额外改写、社区百分位和 Your progress。`sectionRollup` 是各槽回答小节的汇总，页面不逐条列出小节。`cameraSummary` 单独成块，并排在总评附加段；为空则不画。无回答时：`reportStatus=EMPTY`，`report={"emptyReason":"NO_ANSWERS"}`，页面显示“这场没有可评估的回答”，不显示 0 分、引用或伪造 review。
 
 ## 9. 持久化最小模型
 
@@ -676,5 +678,6 @@ S0 的“通不通”是人工运行结果；S5 的“已实现”是代码和�
 - `v1.0` 补充：面试页补题号、阶段、倒计时和只在正在说时动画的圆球；摄像头只上传定时截图，预览可全屏。结论页保持 3 维、2 条行动、1 条改写、1 句引用，并单列截图总结、只展示回答小节的汇总。
 - `v1.0` 补充：一场最长 15 分钟，默认 4 道主问题。勾了自我介绍时它只占第 1 槽，其余 3 道给正式题；没勾时按所选正式题型均分。截图时刻改为第 5、10、15 分钟。
 - `v1.1`：工程拆分。Agent 改为独立 Python 内网服务，由 backend 调用；前端改为 React + Vite，由 nginx 同源托管；目录结构与端口见 `demo-architecture.md`。第 2、7、11、13 节相应改写，HTTP/WS/状态/Agent JSON 合同内容不变。
+- `v1.1` 补充：EMPTY report 统一为 `{"emptyReason":"NO_ANSWERS"}`，修正第 8 节旧有的 `report=null` 表述；GET session 明确 `jobTitle`、`company`；固定 backend→agent 内部 HTTP 路径为 `/internal/v1/*`，JSON 形状仍以第 7 节为准。
 - `v1.2`：收口前端行为，不新增路由。简历随第 5.3 节一次提交；开始前修改等于新建一场；麦克风不是暂停；截图时刻用第 3.2 节默认的 5、10、15；票据不续签；报告失败不设重试路由。屏上文案见前端方案。
 - `v1.3`：面试屏保留本场对话。文字整句追加，放在限高区域里滚动；视口贴底时跟随新内容，离开底部时显示回到底部。不逐字输出。打断仍只停未播完的音频。
