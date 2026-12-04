@@ -2,18 +2,34 @@ import pytest
 
 from app.errors import InvalidModelOutput
 from app.prompts import PROMPT_NAMES, load_prompt
-from app.schemas.contract import RollupRequest, ScoreRequest, SectionRequest
+from app.schemas.contract import PlanRequest, RollupRequest, ScoreRequest, SectionRequest
+from app.services.plan import write_plan
 from app.services.rollup import write_rollup
 from app.services.score import write_score
 from app.services.section import write_section
 from tests.conftest import FakeLlm
-from tests.examples import ROLLUP_REQUEST, SCORE_REQUEST, SCORE_RESPONSE, SECTION_REQUEST
+from tests.examples import (
+    PLAN_REQUEST,
+    PLAN_RESPONSE,
+    ROLLUP_REQUEST,
+    SCORE_REQUEST,
+    SCORE_RESPONSE,
+    SECTION_REQUEST,
+)
 
 
 def test_exactly_eight_prompts() -> None:
     assert len(PROMPT_NAMES) == 8
     for name in PROMPT_NAMES:
         assert "JSON" in load_prompt(name)
+
+
+def test_plan_prompt_pins_top_level_key_and_array_fields() -> None:
+    # 回归：模型曾把槽位数组命名为 interviewPlan、把 fitSummary 子项写成字符串，导致 502。
+    prompt = load_prompt("plan")
+    assert "named exactly `slots`" in prompt
+    assert "JSON arrays of short phrases" in prompt
+    assert "VERBATIM" in prompt
 
 
 async def test_section_keeps_backend_slot_number() -> None:
@@ -47,3 +63,58 @@ async def test_score_drops_fields_the_backend_owns() -> None:
     dumped = result.model_dump()
     assert "overallScore" not in dumped
     assert "whatYouSaid" not in dumped
+
+
+def _plan_payload_with_hook(hook: str | None) -> dict:
+    payload = {**PLAN_RESPONSE}
+    payload["slots"] = [{**PLAN_RESPONSE["slots"][0], "profileHook": hook}]
+    return payload
+
+
+async def test_plan_keeps_hook_copied_from_resume() -> None:
+    fake = FakeLlm()
+    fake.payload = _plan_payload_with_hook("Payment Platform Team")
+    request = PlanRequest.model_validate(
+        {**PLAN_REQUEST, "resumeText": "Built APIs on the Payment Platform Team for three years."}
+    )
+    result = await write_plan(request, fake)
+    assert result.slots[0].profileHook == "Payment Platform Team"
+
+
+async def test_plan_drops_hook_quoted_from_jd() -> None:
+    # 模型把 JD 原句当 hook 返回时，后端 PlanValidator 会用 resume.contains 判死整份计划。
+    # null 永远合法，所以 agent 侧直接丢弃无效 hook。
+    fake = FakeLlm()
+    fake.payload = _plan_payload_with_hook("Build HTTP APIs and own reliability")
+    request = PlanRequest.model_validate(PLAN_REQUEST)  # resumeText 为空
+    result = await write_plan(request, fake)
+    assert result.slots[0].profileHook is None
+
+
+async def test_plan_drops_paraphrased_hook() -> None:
+    fake = FakeLlm()
+    fake.payload = _plan_payload_with_hook("payment platform team")  # 大小写不一致，不是逐字子串
+    request = PlanRequest.model_validate(
+        {**PLAN_REQUEST, "resumeText": "Built APIs on the Payment Platform Team for three years."}
+    )
+    result = await write_plan(request, fake)
+    assert result.slots[0].profileHook is None
+
+
+async def test_plan_drops_hook_when_resume_is_blank() -> None:
+    fake = FakeLlm()
+    fake.payload = _plan_payload_with_hook("Some resume text")
+    request = PlanRequest.model_validate({**PLAN_REQUEST, "resumeText": "   "})
+    result = await write_plan(request, fake)
+    assert result.slots[0].profileHook is None
+
+
+async def test_plan_sanitizer_keeps_other_fields() -> None:
+    fake = FakeLlm()
+    fake.payload = _plan_payload_with_hook("Build HTTP APIs and own reliability")
+    request = PlanRequest.model_validate(PLAN_REQUEST)
+    result = await write_plan(request, fake)
+    assert result.seniority == "mid"
+    assert result.fitSummary.strengths == ["API design"]
+    assert result.slots[0].question == PLAN_RESPONSE["slots"][0]["question"]
+    assert fake.calls == 1
