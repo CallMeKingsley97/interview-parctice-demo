@@ -75,6 +75,26 @@ public final class StubAgent {
                 + "\"workedWell\":{\"summary\":\"Clear ownership\",\"sourceSeqs\":[1]}}";
     }
 
+    /** 带简体中文的 score 响应。英文说法和引用仍由后端接地，不从这里取原话。 */
+    public static String scoreJsonWithZh() {
+        return "{\"headline\":\"Solid interview\",\"headlineZh\":\"一场扎实的面试\","
+                + "\"summary\":\"Clear examples with measurable impact.\","
+                + "\"summaryZh\":\"例子清楚，并且有可衡量的影响。\","
+                + "\"dimensions\":["
+                + "{\"key\":\"answer_relevance\",\"score\":8,\"reason\":\"Relevant\",\"reasonZh\":\"扣题\","
+                + "\"sourceSeqs\":[1]},"
+                + "{\"key\":\"answer_structure\",\"score\":7,\"reason\":\"Structured\",\"reasonZh\":\"有结构\","
+                + "\"sourceSeqs\":[1]},"
+                + "{\"key\":\"specific_examples\",\"score\":9,\"reason\":\"Specific\",\"reasonZh\":\"具体\","
+                + "\"sourceSeqs\":[1]}],"
+                + "\"moves\":[{\"text\":\"Quantify outcomes\",\"textZh\":\"把结果量化\","
+                + "\"dimensionKey\":\"answer_relevance\",\"sourceSeqs\":[1]}],"
+                + "\"reframes\":[{\"problem\":\"Vague opening\",\"problemZh\":\"开头含糊\","
+                + "\"sayItLikeThis\":\"I led...\",\"sayItLikeThisZh\":\"我主导了……\","
+                + "\"sourceSeqs\":[1]}],"
+                + "\"workedWell\":{\"summary\":\"Clear ownership\",\"summaryZh\":\"所有权清楚\",\"sourceSeqs\":[1]}}";
+    }
+
     private static com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder ok(String body) {
         return aResponse().withStatus(200)
                 .withHeader("Content-Type", "application/json")

@@ -56,7 +56,8 @@ public class DemoReportBuilder {
         List<ReportMoveView> moves = buildMoves(response.moves());
         List<ReportReframeView> reframes = buildReframes(response.reframes(), answers);
         WorkedWellView workedWell = buildWorkedWell(response.workedWell(), answers);
-        return new BuiltReport(nullToEmpty(response.headline()), nullToEmpty(response.summary()),
+        return new BuiltReport(nullToEmpty(response.headline()), displayZh(response.headlineZh()),
+                nullToEmpty(response.summary()), displayZh(response.summaryZh()),
                 overall, MAX_SCORE, dimensions, moves, reframes, workedWell);
     }
 
@@ -82,7 +83,7 @@ public class DemoReportBuilder {
                 throw new InvalidReportException("Dimension score out of range: " + entry.getKey());
             }
             dimensions.add(new ReportDimensionView(entry.getKey(), entry.getValue(),
-                    dimension.score(), nullToEmpty(dimension.reason())));
+                    dimension.score(), nullToEmpty(dimension.reason()), displayZh(dimension.reasonZh())));
         }
         return dimensions;
     }
@@ -100,7 +101,7 @@ public class DemoReportBuilder {
                     || !VALID_DIMENSIONS.contains(move.dimensionKey())) {
                 continue;
             }
-            moves.add(new ReportMoveView(move.text().trim(), move.dimensionKey()));
+            moves.add(new ReportMoveView(move.text().trim(), move.dimensionKey(), displayZh(move.textZh())));
         }
         return moves;
     }
@@ -123,7 +124,8 @@ public class DemoReportBuilder {
                 continue;
             }
             reframes.add(new ReportReframeView(reframe.problem().trim(), quote.text(),
-                    reframe.sayItLikeThis().trim()));
+                    reframe.sayItLikeThis().trim(), displayZh(reframe.problemZh()),
+                    displayZh(reframe.sayItLikeThisZh())));
         }
         return reframes;
     }
@@ -136,7 +138,7 @@ public class DemoReportBuilder {
         if (quote == null) {
             return null;
         }
-        return new WorkedWellView(raw.summary().trim(), quote.text(), quote.seq());
+        return new WorkedWellView(raw.summary().trim(), quote.text(), quote.seq(), displayZh(raw.summaryZh()));
     }
 
     private static BigDecimal average(List<ReportDimensionView> dimensions) {
@@ -164,11 +166,20 @@ public class DemoReportBuilder {
         return value == null ? "" : value;
     }
 
+    private static String displayZh(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
+    }
+
     /**
      * 收敛后的报告内容，speech 相关字段由生成服务从会话补齐。
      *
      * @param headline     标题
+     * @param headlineZh   标题的简体中文，可空
      * @param summary      总评
+     * @param summaryZh    总评的简体中文，可空
      * @param overallScore 总分
      * @param maxScore     满分
      * @param dimensions   三维
@@ -176,7 +187,8 @@ public class DemoReportBuilder {
      * @param reframes     改写建议
      * @param workedWell   亮点
      */
-    public record BuiltReport(String headline, String summary, BigDecimal overallScore, int maxScore,
+    public record BuiltReport(String headline, String headlineZh, String summary, String summaryZh,
+                              BigDecimal overallScore, int maxScore,
                               List<ReportDimensionView> dimensions, List<ReportMoveView> moves,
                               List<ReportReframeView> reframes, WorkedWellView workedWell) {
     }

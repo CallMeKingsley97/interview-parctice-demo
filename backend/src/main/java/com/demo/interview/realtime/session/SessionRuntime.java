@@ -27,6 +27,7 @@ public final class SessionRuntime {
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final AtomicBoolean closingStarted = new AtomicBoolean(false);
     private final AtomicBoolean closingDone = new AtomicBoolean(false);
+    private final AtomicBoolean wrapUpLatched = new AtomicBoolean(false);
     private final AtomicInteger roundNo = new AtomicInteger(0);
     private final AtomicReference<String> pendingUserTurnId = new AtomicReference<>();
     private final AtomicReference<String> currentSpeechTurnId = new AtomicReference<>();
@@ -66,6 +67,7 @@ public final class SessionRuntime {
     private boolean silenceElapsed;
     private Runnable deferredOpening;
     private boolean questionAsked;
+    private boolean wrapUpReminderSpoken;
     private TranscriptSource answerSource;
 
     public SessionRuntime(String sessionId) {
@@ -418,6 +420,36 @@ public final class SessionRuntime {
     }
 
     /**
+     * 进入收尾窗口。只成功一次。
+     *
+     * @return 首次进入返回 true
+     */
+    public boolean latchWrapUp() {
+        return wrapUpLatched.compareAndSet(false, true);
+    }
+
+    public boolean isWrapUpLatched() {
+        return wrapUpLatched.get();
+    }
+
+    /**
+     * 最后一题的提醒只说一次。
+     *
+     * @return 这次可以说时返回 true
+     */
+    public boolean markWrapUpReminderSpoken() {
+        if (wrapUpReminderSpoken) {
+            return false;
+        }
+        wrapUpReminderSpoken = true;
+        return true;
+    }
+
+    public boolean wrapUpReminderSpoken() {
+        return wrapUpReminderSpoken;
+    }
+
+    /**
      * 记下开场被打断后要推迟的「念第一题」。
      *
      * @param action 静音到期且主问题还没念过时执行
@@ -597,6 +629,7 @@ public final class SessionRuntime {
         QUESTION,
         FOLLOW_UP,
         CLARIFICATION,
-        CLOSING
+        CLOSING,
+        WRAP_UP
     }
 }

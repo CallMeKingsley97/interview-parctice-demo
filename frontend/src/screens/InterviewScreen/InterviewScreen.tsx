@@ -3,6 +3,8 @@ import { Orb } from "../../components/Orb";
 import { LanguageSwitch } from "../../components/LanguageSwitch";
 import { cueDeck } from "../../features/interview/cueCards";
 import { CuePanel } from "../../features/interview/CuePanel";
+import { IntroPanel } from "../../features/interview/IntroPanel";
+import { selfIntro } from "../../features/interview/selfIntro";
 import { useCamera } from "../../features/camera/useCamera";
 import { useLocale } from "../../i18n/locale";
 import type { MessageKey } from "../../i18n/messages";
@@ -20,6 +22,10 @@ const STAGE_NOTE: Record<string, MessageKey> = {
   BEHAVIOURAL: "stageBehaviouralNote",
   TECHNICAL: "stageTechnicalNote",
 };
+
+function stageClass(hasCue: boolean, hasIntro: boolean) {
+  return ["stage-main", hasCue ? "has-cue" : "", hasIntro ? "has-intro" : ""].filter(Boolean).join(" ");
+}
 
 function formatClock(ms: number) {
   const total = Math.floor(Math.max(0, ms) / 1000);
@@ -62,6 +68,8 @@ export function InterviewScreen() {
     : "";
   const progressText = [progressTitle, progressNote, progressCount].filter(Boolean).join(" ");
   const left = state.startedAt != null && state.durationMs != null ? Math.max(0, state.startedAt + state.durationMs - now) : null;
+  const intro = selfIntro(state.form.resumeText, state.form.jobTitle);
+  const hasCue = Boolean(cueDeck(state.presetId, state.form.jobTitle));
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [away, setAway] = useState(false);
@@ -150,7 +158,8 @@ export function InterviewScreen() {
           {state.speechModeReason === "fallback" && <p className="fallback-line">{t("switched")}</p>}
         </div>
       </header>
-      <div className={cueDeck(state.presetId, state.form.jobTitle) ? "stage-main has-cue" : "stage-main"}>
+      <div className={stageClass(hasCue, Boolean(intro))}>
+        {intro ? <IntroPanel intro={intro} current={state.questionType === "INTRODUCTORY"} /> : null}
         <CuePanel presetId={state.presetId} jobTitle={state.form.jobTitle} questionType={state.questionType} />
         <div className="stage-speak">
         <Orb state={state.aiState} />

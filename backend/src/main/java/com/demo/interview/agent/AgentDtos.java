@@ -105,8 +105,14 @@ public final class AgentDtos {
     public record RollupRequest(List<SectionItem> sections, List<SnapshotItem> snapshots) {
     }
 
-    /** 小节汇总响应。 */
-    public record RollupResponse(String sectionRollup, String cameraSummary) {
+    /**
+     * 小节汇总响应。中文可空，空白由调用方收成 null。
+     *
+     * @param sectionRollupZh 各槽汇总的简体中文
+     * @param cameraSummaryZh 截图汇总的简体中文
+     */
+    public record RollupResponse(String sectionRollup, String cameraSummary,
+                                 String sectionRollupZh, String cameraSummaryZh) {
     }
 
     /** 评分输入转写条目。 */
@@ -117,24 +123,48 @@ public final class AgentDtos {
     public record ScoreRequest(PlanSnapshot plan, List<TranscriptItem> answers) {
     }
 
-    /** 评分响应。 */
+    /**
+     * 评分响应。中文可空，不参与分数。
+     *
+     * @param headlineZh 标题的简体中文
+     * @param summaryZh  总评的简体中文
+     */
     public record ScoreResponse(String headline, String summary, List<DimensionScore> dimensions,
-                                List<Move> moves, List<Reframe> reframes, WorkedWell workedWell) {
+                                List<Move> moves, List<Reframe> reframes, WorkedWell workedWell,
+                                String headlineZh, String summaryZh) {
     }
 
-    /** 维度评分。 */
-    public record DimensionScore(String key, int score, String reason, List<Long> sourceSeqs) {
+    /**
+     * 维度评分。
+     *
+     * @param reasonZh 理由的简体中文，可空
+     */
+    public record DimensionScore(String key, int score, String reason, List<Long> sourceSeqs, String reasonZh) {
     }
 
-    /** 行动建议。 */
-    public record Move(String text, String dimensionKey, List<Long> sourceSeqs) {
+    /**
+     * 行动建议。
+     *
+     * @param textZh 建议的简体中文，可空
+     */
+    public record Move(String text, String dimensionKey, List<Long> sourceSeqs, String textZh) {
     }
 
-    /** 改写建议。 */
-    public record Reframe(String problem, String sayItLikeThis, List<Long> sourceSeqs) {
+    /**
+     * 改写建议。
+     *
+     * @param problemZh       问题说明的简体中文，可空
+     * @param sayItLikeThisZh 建议说法的简体中文，可空。英文说法仍保留
+     */
+    public record Reframe(String problem, String sayItLikeThis, List<Long> sourceSeqs,
+                          String problemZh, String sayItLikeThisZh) {
     }
 
-    /** 亮点。 */
-    public record WorkedWell(String summary, List<Long> sourceSeqs) {
+    /**
+     * 亮点。
+     *
+     * @param summaryZh 亮点说明的简体中文，可空
+     */
+    public record WorkedWell(String summary, List<Long> sourceSeqs, String summaryZh) {
     }
 }

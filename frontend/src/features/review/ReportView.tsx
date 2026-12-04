@@ -9,6 +9,12 @@ const DIMENSION_KEY: Record<string, MessageKey> = {
   specific_examples: "dimExamples",
 };
 
+function shown(locale: string, english: string | undefined, chinese: string | null | undefined) {
+  const zh = chinese?.trim();
+  if (locale === "zh" && zh) return zh;
+  return english || "";
+}
+
 function ring(score: number, max: number) {
   const radius = 36;
   const circumference = 2 * Math.PI * radius;
@@ -17,7 +23,7 @@ function ring(score: number, max: number) {
 }
 
 export function ReportView({ report }: { report: Report }) {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const maxScore = report.maxScore || 10;
   const dimensions = (report.dimensions ?? []).filter((item) => DIMENSIONS.includes(item.key as (typeof DIMENSIONS)[number]));
   const moves = (report.moves ?? []).filter((item) => item.text).slice(0, 2);
@@ -40,8 +46,8 @@ export function ReportView({ report }: { report: Report }) {
         </div>
       )}
       <div>
-        <h1 className="headline">{report.headline || t("yourFeedback")}</h1>
-        {report.summary && <p className="summary">{report.summary}</p>}
+        <h1 className="headline">{shown(locale, report.headline, report.headlineZh) || t("yourFeedback")}</h1>
+        {shown(locale, report.summary, report.summaryZh) ? <p className="summary">{shown(locale, report.summary, report.summaryZh)}</p> : null}
       </div>
     </article>
   );
@@ -49,12 +55,12 @@ export function ReportView({ report }: { report: Report }) {
   const left = (
     <div className="review-col">
       {score}
-      {report.cameraSummary && (
+      {shown(locale, report.cameraSummary, report.cameraSummaryZh) ? (
         <article className="plain-card">
           <h2>{t("onCamera")}</h2>
-          <p className="summary">{report.cameraSummary}</p>
+          <p className="summary">{shown(locale, report.cameraSummary, report.cameraSummaryZh)}</p>
         </article>
-      )}
+      ) : null}
       {moves.length > 0 && (
         <article className="plain-card">
           <h2>{t("moves")}</h2>
@@ -62,7 +68,7 @@ export function ReportView({ report }: { report: Report }) {
             {moves.map((move, index) => (
               <li key={move.text} className="move">
                 <span className="move-no">{index + 1}</span>
-                <p>{move.text}</p>
+                <p>{shown(locale, move.text, move.textZh)}</p>
               </li>
             ))}
           </ol>
@@ -86,7 +92,7 @@ export function ReportView({ report }: { report: Report }) {
             <div className="track" role="img" aria-label={t("scoreOf", { label, value, max: maxScore })}>
               <span style={{ width: `${(Math.max(0, Math.min(maxScore, value)) / maxScore) * 100}%` }} />
             </div>
-            {item.reason && <p className="dim-reason">{item.reason}</p>}
+            {shown(locale, item.reason, item.reasonZh) ? <p className="dim-reason">{shown(locale, item.reason, item.reasonZh)}</p> : null}
           </div>
         );
       })}
@@ -103,16 +109,16 @@ export function ReportView({ report }: { report: Report }) {
       ) : (
         left
       )}
-      {report.sectionRollup && (
+      {shown(locale, report.sectionRollup, report.sectionRollupZh) ? (
         <article className="plain-card">
           <h2>{t("across")}</h2>
-          <p className="summary">{report.sectionRollup}</p>
+          <p className="summary">{shown(locale, report.sectionRollup, report.sectionRollupZh)}</p>
         </article>
-      )}
+      ) : null}
       {reframe && (
         <article className="plain-card">
           <h2>{t("reframe")}</h2>
-          {reframe.problem && <p className="reframe-problem">{reframe.problem}</p>}
+          {shown(locale, reframe.problem, reframe.problemZh) ? <p className="reframe-problem">{shown(locale, reframe.problem, reframe.problemZh)}</p> : null}
           <div className="pair">
             <div className="said-card">
               <p className="pair-label">{t("said")}</p>
@@ -121,6 +127,7 @@ export function ReportView({ report }: { report: Report }) {
             <div className="say-card">
               <p className="pair-label say-label">{t("say")}</p>
               <p>{reframe.sayItLikeThis ? `“${reframe.sayItLikeThis}”` : ""}</p>
+              {locale === "zh" && reframe.sayItLikeThisZh?.trim() ? <p className="say-zh">{reframe.sayItLikeThisZh.trim()}</p> : null}
             </div>
           </div>
         </article>
@@ -128,7 +135,7 @@ export function ReportView({ report }: { report: Report }) {
       {worked && (
         <article className="plain-card">
           <h2>{t("worked")}</h2>
-          {worked.summary && <p className="summary">{worked.summary}</p>}
+          {shown(locale, worked.summary, worked.summaryZh) ? <p className="summary">{shown(locale, worked.summary, worked.summaryZh)}</p> : null}
           {worked.quote && (
             <>
               <p className="pull-label">{t("fromAnswer")}</p>

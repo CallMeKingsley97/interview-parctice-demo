@@ -170,7 +170,9 @@ public class ReportService {
         return new ReportView(report.getHeadline(), report.getSummary(), report.getOverallScore(),
                 report.getMaxScore() == null ? 10 : report.getMaxScore(), dimensions, moves, reframes,
                 workedWell, nullToEmpty(report.getSectionRollup()), nullToEmpty(report.getCameraSummary()),
-                report.getSpeechMode(), report.getSpeechModeReason(), report.getTranscriptSource());
+                report.getSpeechMode(), report.getSpeechModeReason(), report.getTranscriptSource(),
+                report.getHeadlineZh(), report.getSummaryZh(),
+                report.getSectionRollupZh(), report.getCameraSummaryZh());
     }
 
     private <T> List<T> parseList(String json, Class<T[]> type) {

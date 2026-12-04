@@ -34,12 +34,21 @@ public final class EventPayloads {
     public record AiState(String state, String turnId) {
     }
 
-    /** AI_TEXT：面试官当前文字；kind 为 TurnKind。referenceZh 只用于显示。 */
+    /**
+     * AI_TEXT：面试官当前文字；kind 为 TurnKind。referenceZh 只用于显示。
+     * slotNo 与 totalSlots 可选，收尾时用来把进度收成已经问到的槽数。
+     */
     public record AiText(String kind, String text, @JsonProperty("final") boolean finalText,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) String referenceZh) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String referenceZh,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Integer slotNo,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Integer totalSlots) {
 
         public AiText(String kind, String text, boolean finalText) {
-            this(kind, text, finalText, null);
+            this(kind, text, finalText, null, null, null);
+        }
+
+        public AiText(String kind, String text, boolean finalText, String referenceZh) {
+            this(kind, text, finalText, referenceZh, null, null);
         }
     }
 

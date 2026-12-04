@@ -12,7 +12,9 @@ public class ReportEntity {
     private String sessionId;
     private String status;
     private String headline;
+    private String headlineZh;
     private String summary;
+    private String summaryZh;
     private BigDecimal overallScore;
     private Integer maxScore;
     private String dimensions;
@@ -20,7 +22,9 @@ public class ReportEntity {
     private String reframes;
     private String workedWell;
     private String sectionRollup;
+    private String sectionRollupZh;
     private String cameraSummary;
+    private String cameraSummaryZh;
     private String speechMode;
     private String speechModeReason;
     private String transcriptSource;
@@ -60,12 +64,28 @@ public class ReportEntity {
         this.headline = headline;
     }
 
+    public String getHeadlineZh() {
+        return headlineZh;
+    }
+
+    public void setHeadlineZh(String headlineZh) {
+        this.headlineZh = headlineZh;
+    }
+
     public String getSummary() {
         return summary;
     }
 
     public void setSummary(String summary) {
         this.summary = summary;
+    }
+
+    public String getSummaryZh() {
+        return summaryZh;
+    }
+
+    public void setSummaryZh(String summaryZh) {
+        this.summaryZh = summaryZh;
     }
 
     public BigDecimal getOverallScore() {
@@ -124,12 +144,28 @@ public class ReportEntity {
         this.sectionRollup = sectionRollup;
     }
 
+    public String getSectionRollupZh() {
+        return sectionRollupZh;
+    }
+
+    public void setSectionRollupZh(String sectionRollupZh) {
+        this.sectionRollupZh = sectionRollupZh;
+    }
+
     public String getCameraSummary() {
         return cameraSummary;
     }
 
     public void setCameraSummary(String cameraSummary) {
         this.cameraSummary = cameraSummary;
+    }
+
+    public String getCameraSummaryZh() {
+        return cameraSummaryZh;
+    }
+
+    public void setCameraSummaryZh(String cameraSummaryZh) {
+        this.cameraSummaryZh = cameraSummaryZh;
     }
 
     public String getSpeechMode() {

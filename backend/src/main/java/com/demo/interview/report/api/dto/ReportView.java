@@ -19,6 +19,10 @@ import java.util.List;
  * @param speechMode       本场语音模式
  * @param speechModeReason 模式原因
  * @param transcriptSource 转写来源
+ * @param headlineZh       标题的简体中文，可空
+ * @param summaryZh        总评的简体中文，可空
+ * @param sectionRollupZh  各槽汇总的简体中文，可空
+ * @param cameraSummaryZh  截图汇总的简体中文，可空
  */
 public record ReportView(String headline,
                          String summary,
@@ -32,5 +36,9 @@ public record ReportView(String headline,
                          String cameraSummary,
                          String speechMode,
                          String speechModeReason,
-                         String transcriptSource) {
+                         String transcriptSource,
+                         String headlineZh,
+                         String summaryZh,
+                         String sectionRollupZh,
+                         String cameraSummaryZh) {
 }

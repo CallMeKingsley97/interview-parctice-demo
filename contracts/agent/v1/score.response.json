@@ -10,6 +10,14 @@
       "type": "string",
       "minLength": 1
     },
+    "headlineZh": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "summaryZh": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
     "dimensions": {
       "type": "array",
       "minItems": 3,
@@ -32,6 +40,10 @@
           },
           "reason": {
             "type": "string",
+            "minLength": 1
+          },
+          "reasonZh": {
+            "type": ["string", "null"],
             "minLength": 1
           },
           "sourceSeqs": {
@@ -59,6 +71,10 @@
         "properties": {
           "text": {
             "type": "string",
+            "minLength": 1
+          },
+          "textZh": {
+            "type": ["string", "null"],
             "minLength": 1
           },
           "dimensionKey": {
@@ -98,6 +114,14 @@
             "type": "string",
             "minLength": 1
           },
+          "problemZh": {
+            "type": ["string", "null"],
+            "minLength": 1
+          },
+          "sayItLikeThisZh": {
+            "type": ["string", "null"],
+            "minLength": 1
+          },
           "sourceSeqs": {
             "type": "array",
             "items": {
@@ -119,6 +143,10 @@
       "properties": {
         "summary": {
           "type": "string",
+          "minLength": 1
+        },
+        "summaryZh": {
+          "type": ["string", "null"],
           "minLength": 1
         },
         "sourceSeqs": {

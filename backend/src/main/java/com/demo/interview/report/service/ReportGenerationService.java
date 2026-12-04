@@ -113,24 +113,28 @@ public class ReportGenerationService {
             AgentDtos.RollupResponse response = agentClient.rollup(
                     new AgentDtos.RollupRequest(sections, snapshots));
             if (response == null) {
-                return new AgentDtos.RollupResponse("", "");
+                return new AgentDtos.RollupResponse("", "", null, null);
             }
-            return new AgentDtos.RollupResponse(nullToEmpty(response.sectionRollup()),
-                    nullToEmpty(response.cameraSummary()));
+            String camera = nullToEmpty(response.cameraSummary());
+            return new AgentDtos.RollupResponse(nullToEmpty(response.sectionRollup()), camera,
+                    displayZh(response.sectionRollupZh()),
+                    camera.isBlank() ? null : displayZh(response.cameraSummaryZh()));
         } catch (RuntimeException ex) {
             log.warn("Rollup failed, keeping empty summaries. sessionId={}", sessionId, ex);
-            return new AgentDtos.RollupResponse("", "");
+            return new AgentDtos.RollupResponse("", "", null, null);
         }
     }
 
     private void persistReady(SessionEntity session, DemoReportBuilder.BuiltReport built,
                               AgentDtos.RollupResponse rollup) {
         OffsetDateTime now = OffsetDateTime.now();
-        int updated = reportMapper.updateReady(session.getId(), built.headline(), built.summary(),
+        int updated = reportMapper.updateReady(session.getId(), built.headline(), built.headlineZh(),
+                built.summary(), built.summaryZh(),
                 built.overallScore(), built.maxScore(),
                 jsonCodec.toJson(built.dimensions()), jsonCodec.toJson(built.moves()),
                 jsonCodec.toJson(built.reframes()), toJson(built.workedWell()),
-                rollup.sectionRollup(), rollup.cameraSummary(),
+                rollup.sectionRollup(), rollup.sectionRollupZh(),
+                rollup.cameraSummary(), rollup.cameraSummaryZh(),
                 speechMode(session), session.getSpeechModeReason(), transcriptSource(session), now);
         if (updated == 0) {
             log.warn("Report READY update skipped, sessionId={}", session.getId());
@@ -196,6 +200,13 @@ public class ReportGenerationService {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String displayZh(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     /**

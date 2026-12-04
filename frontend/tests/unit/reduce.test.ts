@@ -109,6 +109,18 @@ describe("reduceEvent", () => {
     expect(next.turnKind).toBe("FOLLOW_UP");
   });
 
+  it("shrinks the progress when the closing line names the asked slot", () => {
+    const start = { ...initialLive(), slotNo: 2, totalSlots: 4, lastServerSeq: 1 };
+    const next = reduceEvent(start, {
+      type: "AI_TEXT",
+      serverSeq: 2,
+      payload: { text: "That concludes the interview.", kind: "CLOSING", slotNo: 2, totalSlots: 2 },
+    });
+    expect(next.slotNo).toBe(2);
+    expect(next.totalSlots).toBe(2);
+    expect(next.turnKind).toBe("CLOSING");
+  });
+
   it("lets the latest speech mode replace the requested one", () => {
     const next = reduceEvent(initialLive(), {
       type: "SPEECH_MODE",

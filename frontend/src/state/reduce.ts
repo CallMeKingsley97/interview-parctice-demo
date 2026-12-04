@@ -65,6 +65,13 @@ function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+function applySlot(state: LiveState, body: Record<string, unknown>): LiveState {
+  const slotNo = typeof body.slotNo === "number" ? body.slotNo : state.slotNo;
+  const totalSlots = typeof body.totalSlots === "number" ? body.totalSlots : state.totalSlots;
+  if (slotNo === state.slotNo && totalSlots === state.totalSlots) return state;
+  return { ...state, slotNo, totalSlots };
+}
+
 function gloss(value: unknown): string | null {
   const text = typeof value === "string" ? value.trim() : "";
   return text ? text : null;
@@ -144,8 +151,8 @@ export function reduceEvent(state: LiveState, event: ServerEvent): LiveState {
       const turn = event.turnId || asString(body.turnId) || null;
       const kind = (asString(body.kind) || state.turnKind) as TurnKind | "";
       const next = appendAi(state, asString(body.text), turn, kind, gloss(body.referenceZh));
-      if (turn && turn !== state.aiTurnId) return { ...next, aiTurnId: turn, turnId: turn };
-      return next;
+      const spoken = turn && turn !== state.aiTurnId ? { ...next, aiTurnId: turn, turnId: turn } : next;
+      return applySlot(spoken, body);
     }
     case "QUESTION": {
       const kind = (asString(body.kind) || state.turnKind) as TurnKind | "";
