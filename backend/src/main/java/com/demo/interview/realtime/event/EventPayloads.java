@@ -1,5 +1,6 @@
 package com.demo.interview.realtime.event;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.Base64;
@@ -33,13 +34,24 @@ public final class EventPayloads {
     public record AiState(String state, String turnId) {
     }
 
-    /** AI_TEXT：面试官当前文字；kind 为 TurnKind。 */
-    public record AiText(String kind, String text, @JsonProperty("final") boolean finalText) {
+    /** AI_TEXT：面试官当前文字；kind 为 TurnKind。referenceZh 只用于显示。 */
+    public record AiText(String kind, String text, @JsonProperty("final") boolean finalText,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String referenceZh) {
+
+        public AiText(String kind, String text, boolean finalText) {
+            this(kind, text, finalText, null);
+        }
     }
 
-    /** QUESTION：主问题、追问或澄清文字与进度。 */
+    /** QUESTION：主问题、追问或澄清文字与进度。referenceZh 只用于显示，text 与口播相同。 */
     public record Question(int slotNo, int totalSlots, String questionType, String kind,
-                           String text, int followUpCount) {
+                           String text, int followUpCount,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String referenceZh) {
+
+        public Question(int slotNo, int totalSlots, String questionType, String kind,
+                        String text, int followUpCount) {
+            this(slotNo, totalSlots, questionType, kind, text, followUpCount, null);
+        }
     }
 
     /** USER_TRANSCRIPT：候选人转写。 */

@@ -392,8 +392,8 @@ Content-Type: multipart/form-data
 | `SPEECH_MODE` | `mode`, `reason`, `requestedMode` | 首个业务帧；降级时再次发送，前端徽标以最后一帧为准 |
 | `PLAN_STATUS` | `status`, `message` | 连接期间计划状态变化 |
 | `AI_STATE` | `state`, `turnId` | `LISTENING/THINKING/SPEAKING/ENDING` |
-| `AI_TEXT` | `kind`, `text`, `final` | 面试官当前文字；kind 为 TurnKind |
-| `QUESTION` | `slotNo`, `totalSlots`, `questionType`, `kind`, `text`, `followUpCount` | 主问题或追问文字；`text` 与口播输入必须完全相同。进度分母用 `totalSlots`，追问不增加分母。`questionType` 是当前阶段 |
+| `AI_TEXT` | `kind`, `text`, `final` | 面试官当前文字；kind 为 TurnKind。可选 `referenceZh` 只用于显示，缺失时页面只显示英文 |
+| `QUESTION` | `slotNo`, `totalSlots`, `questionType`, `kind`, `text`, `followUpCount` | 主问题或追问文字；`text` 与口播输入必须完全相同。进度分母用 `totalSlots`，追问不增加分母。`questionType` 是当前阶段。可选 `referenceZh` 只用于显示，不进入口播 |
 | `USER_TRANSCRIPT` | `text`, `final`, `source`, `classification` | 临时文本 `final=false` 时 classification 为空；定稿必须有 source |
 | `TTS_BEGIN` | `turnId`, `sampleRate`, `encoding`, `totalChunks` | 下行音频开始 |
 | `TTS_END` | `turnId`, `lastSeq`, `cancelled` | 该轮音频完成或被打断 |

@@ -32,6 +32,7 @@ PLAN_RESPONSE: dict[str, Any] = {
             "slotNo": 1,
             "question": "How would you design a retry policy for a billing API?",
             "profileHook": None,
+            "textZh": "你会怎么为计费接口设计重试策略？",
         }
     ],
 }
@@ -65,6 +66,7 @@ CLARIFY_REQUEST: dict[str, Any] = {
 
 CLARIFY_RESPONSE: dict[str, Any] = {
     "text": "If a billing request fails, how would you decide whether to try it again?",
+    "textZh": "如果一次计费请求失败了，你会怎么决定要不要再试一次？",
 }
 
 FOLLOW_UP_REQUEST: dict[str, Any] = {
@@ -77,6 +79,7 @@ FOLLOW_UP_REQUEST: dict[str, Any] = {
 
 FOLLOW_UP_RESPONSE: dict[str, Any] = {
     "text": "You said you would add retries. What happened when a request still failed?",
+    "textZh": "你说你会加重试。请求还是失败的时候，发生了什么？",
 }
 
 SECTION_REQUEST: dict[str, Any] = {

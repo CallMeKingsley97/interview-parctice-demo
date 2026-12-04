@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Orb } from "../../components/Orb";
 import { LanguageSwitch } from "../../components/LanguageSwitch";
+import { cueDeck } from "../../features/interview/cueCards";
+import { CuePanel } from "../../features/interview/CuePanel";
 import { useCamera } from "../../features/camera/useCamera";
 import { useLocale } from "../../i18n/locale";
 import type { MessageKey } from "../../i18n/messages";
@@ -26,10 +28,11 @@ function formatClock(ms: number) {
 
 export function InterviewScreen() {
   const { state, actions } = useSession();
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const camera = useCamera(state.sessionId, state.startedAt, state.ending);
   const [now, setNow] = useState(Date.now());
   const [confirming, setConfirming] = useState(false);
+  const [showReference, setShowReference] = useState(locale === "zh");
   const phase = phaseCopy(state);
   const stageName = STAGE_TITLE[phase.questionType] ? t(STAGE_TITLE[phase.questionType]) : "";
   const stageNote = STAGE_NOTE[phase.questionType] ? t(STAGE_NOTE[phase.questionType]) : "";
@@ -84,6 +87,10 @@ export function InterviewScreen() {
   }
 
   useEffect(() => {
+    setShowReference(locale === "zh");
+  }, [locale]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
   }, []);
@@ -110,7 +117,10 @@ export function InterviewScreen() {
         <div>
           <h1>{state.form.jobTitle}</h1>
           {state.form.company && <p className="live-company">{state.form.company}</p>}
-          <div className="stage-tools"><LanguageSwitch /></div>
+          <div className="stage-tools">
+            <LanguageSwitch />
+            <button type="button" className="ref-toggle" aria-pressed={showReference} onClick={() => setShowReference((open) => !open)}>{t("reference")}</button>
+          </div>
         </div>
         <div className="stage-meta">
           <div className="timer-row">
@@ -140,12 +150,21 @@ export function InterviewScreen() {
           {state.speechModeReason === "fallback" && <p className="fallback-line">{t("switched")}</p>}
         </div>
       </header>
-      <div className="stage-main">
+      <div className={cueDeck(state.presetId, state.form.jobTitle) ? "stage-main has-cue" : "stage-main"}>
+        <CuePanel presetId={state.presetId} jobTitle={state.form.jobTitle} questionType={state.questionType} />
+        <div className="stage-speak">
         <Orb state={state.aiState} />
         <div className="transcript-wrap">
           <div ref={scroller} className="transcript" role="log" aria-live="polite" onScroll={onScroll}>
             {state.lines.map((line) => (
-              <p key={line.id} className={line.role === "ai" ? "ai-line" : "user-line"}>{line.text}</p>
+              line.role === "ai" ? (
+                <div key={line.id} className="ai-block">
+                  <p className="ai-line">{line.text}</p>
+                  {showReference && line.referenceZh ? <p className="ai-ref" aria-hidden="true">{line.referenceZh}</p> : null}
+                </div>
+              ) : (
+                <p key={line.id} className="user-line">{line.text}</p>
+              )
             ))}
           </div>
           {away && (
@@ -153,6 +172,7 @@ export function InterviewScreen() {
           )}
         </div>
         {state.ending && <p className="ending-note">{t("preparing")}</p>}
+        </div>
       </div>
       <div className="stage-controls">
         <div className="ctrl-mic" role="status" aria-label={t("micOn")}>

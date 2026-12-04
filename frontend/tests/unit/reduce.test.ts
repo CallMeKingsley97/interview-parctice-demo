@@ -57,6 +57,47 @@ describe("reduceEvent", () => {
     expect(next.aiText).toBe("How would you retry a failed charge?");
   });
 
+  it("merges a later Chinese gloss onto the same interviewer sentence", () => {
+    const said = reduceEvent(initialLive(), {
+      type: "AI_TEXT",
+      serverSeq: 1,
+      turnId: "turn-1",
+      payload: { text: "How would you retry a failed charge?", kind: "QUESTION" },
+    });
+    const next = reduceEvent(said, {
+      type: "QUESTION",
+      serverSeq: 2,
+      turnId: "turn-1",
+      payload: {
+        text: "How would you retry a failed charge?",
+        kind: "QUESTION",
+        referenceZh: "计费失败时你会怎么重试？",
+        slotNo: 1,
+        totalSlots: 4,
+        questionType: "TECHNICAL",
+        followUpCount: 0,
+      },
+    });
+    expect(next.lines).toHaveLength(1);
+    expect(next.lines[0].referenceZh).toBe("计费失败时你会怎么重试？");
+  });
+
+  it("replaces the Chinese gloss when the same turn is rewritten", () => {
+    const said = reduceEvent(initialLive(), {
+      type: "AI_TEXT",
+      serverSeq: 1,
+      turnId: "turn-1",
+      payload: { text: "First", kind: "QUESTION", referenceZh: "第一句" },
+    });
+    const next = reduceEvent(said, {
+      type: "AI_TEXT",
+      serverSeq: 2,
+      turnId: "turn-1",
+      payload: { text: "Second", kind: "QUESTION", referenceZh: "第二句" },
+    });
+    expect(next.lines[0]).toMatchObject({ text: "Second", referenceZh: "第二句" });
+  });
+
   it("keeps the question number on a follow-up", () => {
     const start = { ...initialLive(), slotNo: 2, totalSlots: 4, questionType: "BEHAVIOURAL" as const };
     const next = reduceEvent(start, {

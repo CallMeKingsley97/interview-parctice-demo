@@ -34,6 +34,9 @@ public class PlanSlotEntity {
 
     private String question;
 
+    @TableField("question_zh")
+    private String questionZh;
+
     @TableField("profile_hook")
     private String profileHook;
 
@@ -116,6 +119,14 @@ public class PlanSlotEntity {
 
     public void setQuestion(String question) {
         this.question = question;
+    }
+
+    public String getQuestionZh() {
+        return questionZh;
+    }
+
+    public void setQuestionZh(String questionZh) {
+        this.questionZh = questionZh;
     }
 
     public String getProfileHook() {

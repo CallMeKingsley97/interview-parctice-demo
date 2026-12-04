@@ -66,7 +66,7 @@ public class PlanQueryService {
             views.add(new PlanSlotView(slot.getSlotNo(), QuestionType.valueOf(slot.getQuestionType()),
                     slot.getFocus(), slot.getCompetency(), slot.getQuestion(), slot.getProfileHook(),
                     slot.getFollowUpCount() == null ? 0 : slot.getFollowUpCount(), slot.getOpenGap(),
-                    Boolean.TRUE.equals(slot.getCompleted())));
+                    Boolean.TRUE.equals(slot.getCompleted()), slot.getQuestionZh()));
         }
         return views;
     }

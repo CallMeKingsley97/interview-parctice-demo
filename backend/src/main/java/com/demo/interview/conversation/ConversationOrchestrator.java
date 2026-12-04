@@ -307,7 +307,8 @@ public class ConversationOrchestrator {
         String openingTurnId = idGenerator.turnId();
         String openingText = buildOpeningText(session.getJobTitle(), slots.size());
         publishAiState(sessionId, AiState.SPEAKING, openingTurnId);
-        publishAiText(sessionId, TurnKind.OPENING, openingText, openingTurnId);
+        publishAiText(sessionId, TurnKind.OPENING, openingText, buildOpeningZh(session.getJobTitle(), slots.size()),
+                openingTurnId);
         speak(sessionId, runtime, openingTurnId, openingText,
                 () -> askCurrentQuestion(sessionId, false));
     }
@@ -327,7 +328,7 @@ public class ConversationOrchestrator {
             publishAiState(sessionId, AiState.SPEAKING, turnId);
         }
         publishQuestion(sessionId, runtime, slot, TurnKind.QUESTION, slot.question(),
-                runtime.getFollowUpCount(), turnId);
+                displayZh(slot.questionZh()), runtime.getFollowUpCount(), turnId);
         speak(sessionId, runtime, turnId, slot.question(), () -> finishAiTurn(sessionId, runtime, turnId));
     }
 
@@ -379,19 +380,20 @@ public class ConversationOrchestrator {
             publishAiState(sessionId, AiState.LISTENING, null);
             return;
         }
+        String referenceZh = displayZh(outcome.referenceZh());
         String turnId = idGenerator.turnId();
         publishAiState(sessionId, AiState.SPEAKING, turnId);
         switch (outcome.kind()) {
-            case CLARIFICATION -> publishAiText(sessionId, TurnKind.CLARIFICATION, text, turnId);
+            case CLARIFICATION -> publishAiText(sessionId, TurnKind.CLARIFICATION, text, referenceZh, turnId);
             case FOLLOW_UP -> {
                 runtime.setCurrentQuestionText(text);
                 publishQuestion(sessionId, runtime,
-                        slotFor(runtime, outcome), TurnKind.FOLLOW_UP, text, outcome.followUpCount(), turnId);
+                        slotFor(runtime, outcome), TurnKind.FOLLOW_UP, text, referenceZh, outcome.followUpCount(), turnId);
             }
             case NEXT_QUESTION -> {
                 runtime.setCurrentQuestionText(text);
                 publishQuestion(sessionId, runtime,
-                        slotFor(runtime, outcome), TurnKind.QUESTION, text, outcome.followUpCount(), turnId);
+                        slotFor(runtime, outcome), TurnKind.QUESTION, text, referenceZh, outcome.followUpCount(), turnId);
             }
             default -> {
                 // not reachable
@@ -419,7 +421,8 @@ public class ConversationOrchestrator {
         publishAiState(sessionId, AiState.ENDING, turnId);
         String closingText = "That concludes the interview. Thank you for your time. "
                 + "Your feedback report is being generated.";
-        publishAiText(sessionId, TurnKind.CLOSING, closingText, turnId);
+        publishAiText(sessionId, TurnKind.CLOSING, closingText,
+                "面试到此结束。谢谢你的时间。反馈报告正在生成。", turnId);
         speak(sessionId, runtime, turnId, closingText, () -> finalizeClosing(sessionId, runtime));
     }
 
@@ -483,13 +486,13 @@ public class ConversationOrchestrator {
     }
 
     private void publishQuestion(String sessionId, SessionRuntime runtime, PlanSlotView slot,
-                                 TurnKind kind, String text, int followUpCount, String turnId) {
+                                 TurnKind kind, String text, String referenceZh, int followUpCount, String turnId) {
         int slotNo = slot == null ? 0 : slot.slotNo();
         String questionType = slot == null || slot.questionType() == null
                 ? null : slot.questionType().name();
         eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_QUESTION, sessionId, turnId,
                 runtime.currentRoundNo(), new EventPayloads.Question(slotNo, runtime.getTotalSlots(),
-                        questionType, kind.name(), text, followUpCount)));
+                        questionType, kind.name(), text, followUpCount, displayZh(referenceZh))));
     }
 
     private void publishAiState(String sessionId, AiState state, String turnId) {
@@ -499,11 +502,11 @@ public class ConversationOrchestrator {
                 new EventPayloads.AiState(state.name(), turnId)));
     }
 
-    private void publishAiText(String sessionId, TurnKind kind, String text, String turnId) {
+    private void publishAiText(String sessionId, TurnKind kind, String text, String referenceZh, String turnId) {
         SessionRuntime runtime = runtimeRegistry.get(sessionId);
         Integer roundNo = runtime == null ? null : runtime.currentRoundNo();
         eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_AI_TEXT, sessionId, turnId, roundNo,
-                new EventPayloads.AiText(kind.name(), text, true)));
+                new EventPayloads.AiText(kind.name(), text, true, displayZh(referenceZh))));
     }
 
     private void publishError(String sessionId, String code, String message, boolean fatal, boolean retryable) {
@@ -594,6 +597,18 @@ public class ConversationOrchestrator {
         String role = jobTitle == null || jobTitle.isBlank() ? "" : " for the " + jobTitle + " role";
         return "Welcome. Let's begin the interview" + role + ". I will ask you " + totalSlots
                 + " questions. Please answer in English.";
+    }
+
+    private static String buildOpeningZh(String jobTitle, int totalSlots) {
+        String role = jobTitle == null || jobTitle.isBlank() ? "" : "，岗位是 " + jobTitle.trim();
+        return "欢迎。面试现在开始" + role + "。我会问 " + totalSlots + " 个问题。请用英文回答。";
+    }
+
+    private static String displayZh(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     private static String nullToEmpty(String value) {

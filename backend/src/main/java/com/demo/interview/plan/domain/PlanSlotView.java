@@ -1,6 +1,7 @@
 package com.demo.interview.plan.domain;
 
 import com.demo.interview.common.type.QuestionType;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 /**
  * PlanSlotView 前端与编排器可见的主问题槽视图。
@@ -14,6 +15,7 @@ import com.demo.interview.common.type.QuestionType;
  * @param followUpCount 已追问次数 0..2
  * @param openGap       已记录缺口，可为 null
  * @param completed     是否已完成
+ * @param questionZh    主问题的中文参考，可为 null。不进入评分和口播 JSON
  */
 public record PlanSlotView(
         int slotNo,
@@ -24,5 +26,13 @@ public record PlanSlotView(
         String profileHook,
         int followUpCount,
         String openGap,
-        boolean completed) {
+        boolean completed,
+        @JsonIgnore String questionZh) {
+
+    public PlanSlotView(int slotNo, QuestionType questionType, String focus, String competency,
+                        String question, String profileHook, int followUpCount, String openGap,
+                        boolean completed) {
+        this(slotNo, questionType, focus, competency, question, profileHook, followUpCount, openGap,
+                completed, null);
+    }
 }

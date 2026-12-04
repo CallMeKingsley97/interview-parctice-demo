@@ -5,6 +5,13 @@
     "text": {
       "type": "string",
       "minLength": 1
+    },
+    "textZh": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
     }
   },
   "required": [

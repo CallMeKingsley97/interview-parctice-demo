@@ -1,4 +1,4 @@
-import { resumeTc01, resumeTc02, resumeTc03 } from "./presetResumes";
+import { resumeTc01, resumeTc02, resumeTc03, resumeTc04, resumeTc05, resumeTc06 } from "./presetResumes";
 
 export type SampleCase = {
   id: string;
@@ -105,5 +105,92 @@ Coordinate across teams, escalate risks, and hold milestones and delivery qualit
 Job seeking status: Self-employed
 First work year: 2008
 Latest role: Data Scientist/PS2, NCSI, India`, resumeTc03),
+  },
+  {
+    id: "TC-04",
+    jobTitle: "Frontend Engineer",
+    company: "Weave Asia",
+    jdText: `Frontend Engineer
+Company: Weave Asia
+Employment: Part Time
+Level: Junior Executive
+Minimum experience: 3 years
+Category: Information Technology
+
+Skills:
+Frontend Development
+WordPress
+Elementor
+Responsive Web Design
+Web Banners
+User Acceptance Testing
+
+Responsibilities:
+Build and maintain responsive and static websites with WordPress and Elementor.
+Implement front-end pages, web banners, and social graphics that match the design.
+Support web programming, EDM campaigns, and user acceptance testing with the design team.`,
+    resumeText: resume(`Claimed experience: 3.75 years
+Job seeking status: Fresh graduate
+Target role: Frontend Engineer, Part Time
+First work year: 2016
+Latest role: Website Developer, Weave Asia`, resumeTc04),
+  },
+  {
+    id: "TC-05",
+    jobTitle: "Backend Engineer",
+    company: "NCS Pte. Ltd.",
+    jdText: `Backend Engineer
+Company: NCS Pte. Ltd.
+Employment: Full Time
+Level: Senior Executive
+Minimum experience: 5 years
+Category: Information Technology
+
+Skills:
+Backend Development
+FastAPI
+PostgreSQL
+API Design
+Caching
+Asynchronous Processing
+
+Responsibilities:
+Design and build backend services and HTTP APIs for production applications.
+Own PostgreSQL data access, including query performance and caching.
+Improve reliability of asynchronous processing and service integrations.`,
+    resumeText: resume(`Claimed experience: 10 years
+Job seeking status: Student
+Target role: Software Engineer, Full Time
+First work year: 2016
+Latest role: Senior Software Engineer, NCS Pte. Ltd.`, resumeTc05),
+  },
+  {
+    id: "TC-06",
+    jobTitle: "AI Engineer",
+    company: "NCS China",
+    jdText: `AI Engineer
+Company: NCS China
+Employment: Full Time
+Level: Executive
+Minimum experience: 4 years
+Category: Information Technology
+
+Skills:
+Large Language Models
+Retrieval-Augmented Generation
+LangChain
+LangGraph
+Python
+Vector Search
+
+Responsibilities:
+Build LLM applications, including RAG pipelines and tool-calling agents.
+Design hybrid retrieval over vector databases, and evaluate faithfulness and relevance.
+Fine-tune and serve models for document question answering and internal assistants.`,
+    resumeText: resume(`Claimed experience: 4 years
+Job seeking status: Employed
+Target role: AI Lead, Full Time
+First work year: 2022
+Latest role: Software Engineer, NCS China`, resumeTc06),
   },
 ];
