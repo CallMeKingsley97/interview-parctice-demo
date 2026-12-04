@@ -3,11 +3,11 @@ spring:
     activate:
       on-profile: local
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/interview}
+    url: ${DB_URL:}
     username: ${DB_USER:}
     password: ${DB_PASSWORD:}
   flyway:
-    enabled: true
+    enabled: ${FLYWAY_ENABLED:true}
 
 management:
   endpoint:

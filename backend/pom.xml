@@ -27,6 +27,7 @@
         <tika.version>3.4.0</tika.version>
         <azure-speech.version>1.53.1</azure-speech.version>
         <wiremock.version>3.13.2</wiremock.version>
+        <springdoc.version>3.0.3</springdoc.version>
     </properties>
 
     <dependencies>

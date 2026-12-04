@@ -47,7 +47,9 @@ Azure 与 Agent 配置可留空；缺少凭据不影响启动与单测。
 ## 配置
 
 `src/main/resources/application.yml` 承载合同 3.2 的全部 `interview.*` 默认值与内部容量参数；
-`application-local.yml` 为 `local` profile 覆盖日志与数据源默认值。
-本地依赖仅 PostgreSQL：`compose.yaml` 只包含 `postgres` 服务。
+`application-local.yml` 为 `local` profile 覆盖日志与数据源默认值，已加入 `.gitignore`，模板见
+`application-local.yml.example`。真实地址与凭据只通过 `.env` 或环境变量注入。
+本地依赖仅 PostgreSQL：`compose.yaml` 只包含 `postgres` 服务。连接既有数据库且库中已有表结构时，
+设 `FLYWAY_ENABLED=false`。
 
 合同：`docs/demo-implementation-contract.md`。目录说明：`docs/demo-architecture.md`。
