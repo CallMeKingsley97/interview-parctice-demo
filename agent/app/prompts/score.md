@@ -8,12 +8,9 @@ Return:
 
 - `headline`: one paragraph
 - `summary`: one paragraph covering strengths and opportunities
-- `dimensions`: exactly these three keys, each once, with an integer `score` from 0 to 10, a `reason`, and `sourceSeqs`
-  - `answer_relevance`
-  - `answer_structure`
-  - `specific_examples`
-- `moves`: at most 2 verb-led actions. Each has `text`, `dimensionKey`, and `sourceSeqs`
-- `reframes`: at most 1 item, with `problem`, `sayItLikeThis`, and `sourceSeqs`
-- `workedWell`: one object with `summary` and `sourceSeqs`
+- `dimensions`: a JSON ARRAY of exactly 3 objects (never a map or object keyed by dimension name). Each object has `key` (one of `answer_relevance`, `answer_structure`, `specific_examples`, each used exactly once), an integer `score` from 0 to 10, a non-empty `reason`, and `sourceSeqs`.
+- `moves`: a JSON array of at most 2 items, each a verb-led action with `text`, `dimensionKey`, and `sourceSeqs`
+- `reframes`: a JSON array of at most 1 item, with `problem`, `sayItLikeThis`, and `sourceSeqs`
+- `workedWell`: a single JSON object with `summary` and `sourceSeqs` (not an array)
 
 Write the prose in English. Do not mention age, religion, marital status, health, or nationality.
