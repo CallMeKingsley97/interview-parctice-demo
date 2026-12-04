@@ -1,0 +1,148 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "headline": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dimensions": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "enum": [
+              "answer_relevance",
+              "answer_structure",
+              "specific_examples"
+            ]
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceSeqs": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "key",
+          "score",
+          "reason",
+          "sourceSeqs"
+        ]
+      }
+    },
+    "moves": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dimensionKey": {
+            "enum": [
+              "answer_relevance",
+              "answer_structure",
+              "specific_examples"
+            ]
+          },
+          "sourceSeqs": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "text",
+          "dimensionKey",
+          "sourceSeqs"
+        ]
+      }
+    },
+    "reframes": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "problem": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sayItLikeThis": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceSeqs": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "problem",
+          "sayItLikeThis",
+          "sourceSeqs"
+        ]
+      }
+    },
+    "workedWell": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceSeqs": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "required": [
+        "summary",
+        "sourceSeqs"
+      ]
+    }
+  },
+  "required": [
+    "headline",
+    "summary",
+    "dimensions",
+    "moves",
+    "reframes",
+    "workedWell"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://demo.local/agent/v1/score.response.json"
+}

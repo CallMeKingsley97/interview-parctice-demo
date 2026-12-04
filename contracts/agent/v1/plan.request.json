@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "jdText": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resumeText": {
+      "type": "string"
+    },
+    "language": {
+      "type": "string",
+      "minLength": 1
+    },
+    "slots": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slotNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "type": {
+            "enum": [
+              "INTRODUCTORY",
+              "BEHAVIOURAL",
+              "TECHNICAL"
+            ]
+          },
+          "focus": {
+            "type": "string",
+            "minLength": 1
+          },
+          "competency": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "slotNo",
+          "type",
+          "focus",
+          "competency"
+        ]
+      }
+    }
+  },
+  "required": [
+    "jdText",
+    "resumeText",
+    "language",
+    "slots"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://demo.local/agent/v1/plan.request.json"
+}

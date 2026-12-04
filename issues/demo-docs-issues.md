@@ -1,6 +1,8 @@
 # Demo 文档问题点
 
 > 日期：2026-12-03
+>
+> 2026-12-03 补充：本文引用的「前端第 2.1、2.4、3、4 节」属于收成合同之前的旧稿，那些节已经不在。前端现行说明是 `docs/demo-frontend-implementation-plan.md`（v1.2）。其中简历随创建请求提交、开始前修改等于新建一场、麦克风不是暂停、降采样不写死 48000。下面第 2、7、8、9 条不要再按旧节号实施。
 > 范围：`interview-parctice-demo/docs/` 四份实施文档
 > - `demo-implementation-plan.md`（后端）
 > - `demo-handoff.md`（三端衔接）
