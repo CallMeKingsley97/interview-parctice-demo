@@ -1,8 +1,11 @@
+import logging
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.base import ContractModel
+
+logger = logging.getLogger(__name__)
 
 QuestionType = Literal["INTRODUCTORY", "BEHAVIOURAL", "TECHNICAL"]
 Seniority = Literal["entry", "mid", "senior"]
@@ -10,6 +13,10 @@ OpenGap = Literal["ACTION", "OUTCOME", "EXAMPLE", "OFF_TARGET"]
 FollowGap = Literal["ACTION", "OUTCOME", "EXAMPLE", "OFF_TARGET", "NONE"]
 MinuteMark = Literal[5, 10, 15]
 DimensionKey = Literal["answer_relevance", "answer_structure", "specific_examples"]
+
+_CLASSIFICATIONS = {"ANSWER", "CLARIFICATION"}
+_FOLLOW_DECISIONS = {"FOLLOW", "NEXT"}
+_FOLLOW_GAPS = {"ACTION", "OUTCOME", "EXAMPLE", "OFF_TARGET", "NONE"}
 
 
 class PlanSlotInput(ContractModel):
@@ -100,6 +107,56 @@ class ClassifyResponse(ContractModel):
     followDecision: Literal["FOLLOW", "NEXT"]
     gap: FollowGap
     quote: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_enum_drift(cls, value: object) -> object:
+        """Replace out-of-enum classifier output with the safe branch.
+
+        Models occasionally invent a third classification (for example NOISE)
+        for transcripts that neither answer nor ask to repeat the question.
+        The backend treats that as a 502 and drops the turn with an error
+        banner. CLARIFICATION is the safe bucket: it does not advance the
+        slot, does not count as a follow-up, and never reaches the report.
+        Missing fields are left for validation to reject.
+        """
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+
+        if "classification" in data:
+            classification = data["classification"]
+            if classification not in _CLASSIFICATIONS:
+                logger.warning(
+                    "classify_coerced field=classification value=%r", classification
+                )
+                data["classification"] = "CLARIFICATION"
+                data["followDecision"] = "NEXT"
+                data["gap"] = "NONE"
+                data["quote"] = ""
+                return data
+            if classification == "CLARIFICATION":
+                if data.get("followDecision") != "NEXT":
+                    data["followDecision"] = "NEXT"
+                if data.get("gap") != "NONE":
+                    data["gap"] = "NONE"
+                if data.get("quote") != "":
+                    data["quote"] = ""
+                return data
+
+        if "followDecision" in data and data["followDecision"] not in _FOLLOW_DECISIONS:
+            logger.warning(
+                "classify_coerced field=followDecision value=%r", data["followDecision"]
+            )
+            data["followDecision"] = "NEXT"
+
+        if "gap" in data and data["gap"] not in _FOLLOW_GAPS:
+            logger.warning("classify_coerced field=gap value=%r", data["gap"])
+            data["gap"] = "NONE"
+            # Contract: no gap means NEXT.
+            data["followDecision"] = "NEXT"
+
+        return data
 
 
 class ClarifyRequest(ContractModel):
