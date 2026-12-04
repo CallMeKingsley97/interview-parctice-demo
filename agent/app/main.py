@@ -48,7 +48,7 @@ class RequestIdMiddleware:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    http = httpx.AsyncClient(timeout=httpx.Timeout(settings.llm_timeout_seconds))
+    http = httpx.AsyncClient(timeout=httpx.Timeout(settings.llm_timeout_for("score")))
     app.state.llm = ChatCompletionClient(
         settings,
         http,

@@ -30,7 +30,7 @@ def test_health(client: TestClient) -> None:
 
 def test_plan_returns_contract_json(client: TestClient, fake_llm) -> None:
     fake_llm.payload = PLAN_RESPONSE
-    response = client.post("/v1/plan", json=PLAN_REQUEST, headers={"X-Request-Id": "req_plan"})
+    response = client.post("/internal/v1/plan", json=PLAN_REQUEST, headers={"X-Request-Id": "req_plan"})
     assert response.status_code == 200
     assert response.json() == PLAN_RESPONSE
     assert "requestId" not in response.json()
@@ -39,7 +39,7 @@ def test_plan_returns_contract_json(client: TestClient, fake_llm) -> None:
 
 def test_invalid_plan_output_is_retryable_once(client: TestClient, fake_llm) -> None:
     fake_llm.payload = {"seniority": "nope"}
-    response = client.post("/v1/plan", json=PLAN_REQUEST)
+    response = client.post("/internal/v1/plan", json=PLAN_REQUEST)
     assert response.status_code == 502
     body = response.json()
     assert body["error"]["code"] == "INVALID_MODEL_OUTPUT"
@@ -50,7 +50,7 @@ def test_invalid_plan_output_is_retryable_once(client: TestClient, fake_llm) -> 
 
 def test_invalid_argument_is_not_retryable(client: TestClient, fake_llm) -> None:
     response = client.post(
-        "/v1/plan",
+        "/internal/v1/plan",
         json={"resumeText": "secret resume"},
         headers={"X-Request-Id": "req_bad"},
     )
@@ -65,13 +65,13 @@ def test_invalid_argument_is_not_retryable(client: TestClient, fake_llm) -> None
 
 def test_dialogue_summary_and_report(client: TestClient, fake_llm) -> None:
     cases = [
-        ("/v1/dialogue/classify", CLASSIFY_REQUEST, CLASSIFY_RESPONSE),
-        ("/v1/dialogue/clarify", CLARIFY_REQUEST, CLARIFY_RESPONSE),
-        ("/v1/dialogue/follow-up", FOLLOW_UP_REQUEST, FOLLOW_UP_RESPONSE),
-        ("/v1/summary/section", SECTION_REQUEST, SECTION_RESPONSE),
-        ("/v1/summary/snapshot", SNAPSHOT_REQUEST, SNAPSHOT_RESPONSE),
-        ("/v1/summary/rollup", ROLLUP_REQUEST, ROLLUP_RESPONSE),
-        ("/v1/report", SCORE_REQUEST, SCORE_RESPONSE),
+        ("/internal/v1/classify", CLASSIFY_REQUEST, CLASSIFY_RESPONSE),
+        ("/internal/v1/clarify", CLARIFY_REQUEST, CLARIFY_RESPONSE),
+        ("/internal/v1/follow-up", FOLLOW_UP_REQUEST, FOLLOW_UP_RESPONSE),
+        ("/internal/v1/section-summary", SECTION_REQUEST, SECTION_RESPONSE),
+        ("/internal/v1/snapshot-analysis", SNAPSHOT_REQUEST, SNAPSHOT_RESPONSE),
+        ("/internal/v1/section-rollup", ROLLUP_REQUEST, ROLLUP_RESPONSE),
+        ("/internal/v1/report", SCORE_REQUEST, SCORE_RESPONSE),
     ]
     for path, request, payload in cases:
         fake_llm.payload = payload
@@ -82,6 +82,6 @@ def test_dialogue_summary_and_report(client: TestClient, fake_llm) -> None:
 
 def test_model_failure_uses_its_status(client: TestClient, fake_llm) -> None:
     fake_llm.payload = InvalidModelOutput("Model JSON does not match the task schema")
-    response = client.post("/v1/dialogue/clarify", json=CLARIFY_REQUEST)
+    response = client.post("/internal/v1/clarify", json=CLARIFY_REQUEST)
     assert response.status_code == 502
     assert response.json()["error"]["retryable"] is True

@@ -8,6 +8,18 @@ def test_env_file_lives_beside_the_agent_project() -> None:
     assert Settings.model_config["env_file"] == ENV_FILE
 
 
+def test_model_timeouts_fit_backend_read_budgets() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.llm_timeout_for("plan") == 2.5
+    assert settings.llm_timeout_for("classify") == 2.5
+    assert settings.llm_timeout_for("clarify") == 2.5
+    assert settings.llm_timeout_for("follow_up") == 2.5
+    assert settings.llm_timeout_for("section") == 7.5
+    assert settings.llm_timeout_for("snapshot") == 7.5
+    assert settings.llm_timeout_for("rollup") == 7.5
+    assert settings.llm_timeout_for("score") == 14.5
+
+
 def test_dotenv_supplies_model_settings(tmp_path: Path, monkeypatch) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(

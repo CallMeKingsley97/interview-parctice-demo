@@ -42,7 +42,9 @@ public class AgentClient {
         this.properties = properties;
         this.jsonCodec = jsonCodec;
         this.retryPolicy = retryPolicy;
+        // uvicorn 不接受 h2c Upgrade。固定 HTTP/1.1，避免每次调用先打出升级失败日志。
         this.httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(properties.agent().connectTimeoutMs()))
                 .build();
         this.permits = new Semaphore(properties.agent().maxConcurrentCalls());
