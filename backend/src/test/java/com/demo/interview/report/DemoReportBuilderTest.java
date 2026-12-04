@@ -44,7 +44,7 @@ class DemoReportBuilderTest {
     }
 
     private static AgentDtos.DimensionScore dimension(String key, int score) {
-        return new AgentDtos.DimensionScore(key, score, "reason", List.of(1L));
+        return new AgentDtos.DimensionScore(key, score, "reason", List.of(1L), null);
     }
 
     private static List<AgentDtos.DimensionScore> validDimensions(int relevance, int structure, int examples) {
@@ -58,7 +58,8 @@ class DemoReportBuilderTest {
                                                     List<AgentDtos.Move> moves,
                                                     List<AgentDtos.Reframe> reframes,
                                                     AgentDtos.WorkedWell workedWell) {
-        return new AgentDtos.ScoreResponse("Headline", "Summary", dimensions, moves, reframes, workedWell);
+        return new AgentDtos.ScoreResponse("Headline", "Summary", dimensions, moves, reframes, workedWell,
+                null, null);
     }
 
     @Test
@@ -129,10 +130,10 @@ class DemoReportBuilderTest {
     @Test
     void movesAreCappedAtTwoAndRequireValidDimensionKey() {
         List<AgentDtos.Move> moves = List.of(
-                new AgentDtos.Move("Quantify impact", "answer_relevance", List.of()),
-                new AgentDtos.Move("Use STAR", "answer_structure", List.of()),
-                new AgentDtos.Move("Third move must be dropped", "specific_examples", List.of()),
-                new AgentDtos.Move("Unknown key must be dropped", "unknown", List.of()));
+                new AgentDtos.Move("Quantify impact", "answer_relevance", List.of(), null),
+                new AgentDtos.Move("Use STAR", "answer_structure", List.of(), null),
+                new AgentDtos.Move("Third move must be dropped", "specific_examples", List.of(), null),
+                new AgentDtos.Move("Unknown key must be dropped", "unknown", List.of(), null));
         DemoReportBuilder.BuiltReport built = builder.build(
                 response(validDimensions(8, 7, 9), moves, List.of(), null), answers());
         assertThat(built.moves()).hasSize(2);
@@ -143,8 +144,8 @@ class DemoReportBuilderTest {
     @Test
     void reframesAreCappedAtOneAndGroundedInAnswers() {
         List<AgentDtos.Reframe> reframes = List.of(
-                new AgentDtos.Reframe("Vague start", "I led the billing migration to Azure...", List.of(1L)),
-                new AgentDtos.Reframe("Second must be dropped", "Anything else", List.of(2L)));
+                new AgentDtos.Reframe("Vague start", "I led the billing migration to Azure...", List.of(1L), null, null),
+                new AgentDtos.Reframe("Second must be dropped", "Anything else", List.of(2L), null, null));
         DemoReportBuilder.BuiltReport built = builder.build(
                 response(validDimensions(8, 7, 9), List.of(), reframes, null), answers());
         assertThat(built.reframes()).hasSize(1);
@@ -156,7 +157,7 @@ class DemoReportBuilderTest {
     void reframeWithoutGroundingIsDropped() {
         // sourceSeq 不在本场 ANSWER 中 → 接地失败 → 丢弃。
         List<AgentDtos.Reframe> reframes = List.of(
-                new AgentDtos.Reframe("Problem", "say it like this", List.of(99L)));
+                new AgentDtos.Reframe("Problem", "say it like this", List.of(99L), null, null));
         DemoReportBuilder.BuiltReport built = builder.build(
                 response(validDimensions(8, 7, 9), List.of(), reframes, null), answers());
         assertThat(built.reframes()).isEmpty();
@@ -165,7 +166,7 @@ class DemoReportBuilderTest {
     @Test
     void workedWellRequiresGroundingAndQuoteComesFromTranscript() {
         AgentDtos.WorkedWell grounded = new AgentDtos.WorkedWell(
-                "Clear ownership", List.of(2L));
+                "Clear ownership", List.of(2L), null);
         DemoReportBuilder.BuiltReport built = builder.build(
                 response(validDimensions(8, 7, 9), List.of(), List.of(), grounded), answers());
         assertThat(built.workedWell()).isNotNull();
@@ -174,7 +175,7 @@ class DemoReportBuilderTest {
                 .isEqualTo("We measured p95 latency and rolled out gradually to reduce risk.");
         assertThat(built.workedWell().quoteSourceSeq()).isEqualTo(2L);
 
-        AgentDtos.WorkedWell ungrounded = new AgentDtos.WorkedWell("No source", List.of(42L));
+        AgentDtos.WorkedWell ungrounded = new AgentDtos.WorkedWell("No source", List.of(42L), null);
         DemoReportBuilder.BuiltReport dropped = builder.build(
                 response(validDimensions(8, 7, 9), List.of(), List.of(), ungrounded), answers());
         assertThat(dropped.workedWell()).isNull();
@@ -185,10 +186,38 @@ class DemoReportBuilderTest {
         // AgentDtos.Reframe 没有原始引用正文字段；引用必须由 GroundingService 截取。
         // 用不存在的 seq 验证 Agent 内容不会自行变成引用。
         AgentDtos.Reframe forged = new AgentDtos.Reframe("Problem",
-                "This is a fabricated quote that never appears", List.of(99L));
+                "This is a fabricated quote that never appears", List.of(99L), null, null);
         DemoReportBuilder.BuiltReport built = builder.build(
                 response(validDimensions(8, 7, 9), List.of(), List.of(forged), null), answers());
         assertThat(built.reframes()).isEmpty();
+    }
+
+    @Test
+    void chineseProseIsKeptAndQuotesStayInTheTranscript() {
+        AgentDtos.ScoreResponse score = new AgentDtos.ScoreResponse(
+                "Headline", "Summary",
+                List.of(new AgentDtos.DimensionScore("answer_relevance", 8, "reason", List.of(1L), " 相关 "),
+                        new AgentDtos.DimensionScore("answer_structure", 7, "reason", List.of(1L), ""),
+                        new AgentDtos.DimensionScore("specific_examples", 9, "reason", List.of(1L), null)),
+                List.of(new AgentDtos.Move("Quantify impact", "answer_relevance", List.of(), "量化结果")),
+                List.of(new AgentDtos.Reframe("Vague start", "I led the billing migration to Azure...",
+                        List.of(1L), "开头含糊", "我主导了迁移。")),
+                new AgentDtos.WorkedWell("Clear ownership", List.of(1L), "所有权清楚"),
+                "标题", "总评");
+        DemoReportBuilder.BuiltReport built = builder.build(score, answers());
+        assertThat(built.headlineZh()).isEqualTo("标题");
+        assertThat(built.summaryZh()).isEqualTo("总评");
+        assertThat(built.dimensions().get(0).reasonZh()).isEqualTo("相关");
+        assertThat(built.dimensions().get(1).reasonZh()).isNull();
+        assertThat(built.moves().get(0).textZh()).isEqualTo("量化结果");
+        assertThat(built.reframes().get(0).problemZh()).isEqualTo("开头含糊");
+        assertThat(built.reframes().get(0).sayItLikeThisZh()).isEqualTo("我主导了迁移。");
+        assertThat(built.reframes().get(0).sayItLikeThis()).isEqualTo("I led the billing migration to Azure...");
+        assertThat(built.reframes().get(0).whatYouSaid())
+                .isEqualTo("I led the billing migration to Azure and cut latency by forty percent.");
+        assertThat(built.workedWell().summaryZh()).isEqualTo("所有权清楚");
+        assertThat(built.workedWell().quote())
+                .isEqualTo("I led the billing migration to Azure and cut latency by forty percent.");
     }
 
     @Test
@@ -200,10 +229,12 @@ class DemoReportBuilderTest {
     @Test
     void nullListsAreTreatedAsEmpty() {
         AgentDtos.ScoreResponse score = new AgentDtos.ScoreResponse(null, null, validDimensions(5, 5, 5),
-                null, null, null);
+                null, null, null, "  ", "");
         DemoReportBuilder.BuiltReport built = builder.build(score, List.of());
         assertThat(built.headline()).isEmpty();
+        assertThat(built.headlineZh()).isNull();
         assertThat(built.summary()).isEmpty();
+        assertThat(built.summaryZh()).isNull();
         assertThat(built.moves()).isEmpty();
         assertThat(built.reframes()).isEmpty();
         assertThat(built.workedWell()).isNull();

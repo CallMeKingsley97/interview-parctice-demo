@@ -50,10 +50,15 @@ async def test_invalid_model_output_is_not_retried() -> None:
 
 async def test_rollup_without_snapshots_clears_camera_summary() -> None:
     fake = FakeLlm()
-    fake.payload = {"sectionRollup": "One paragraph.", "cameraSummary": "Should be dropped."}
+    fake.payload = {
+        "sectionRollup": "One paragraph.",
+        "cameraSummary": "Should be dropped.",
+        "cameraSummaryZh": "不该留下。",
+    }
     request = RollupRequest.model_validate({**ROLLUP_REQUEST, "snapshots": []})
     result = await write_rollup(request, fake)
     assert result.cameraSummary == ""
+    assert result.cameraSummaryZh is None
 
 
 async def test_score_drops_fields_the_backend_owns() -> None:

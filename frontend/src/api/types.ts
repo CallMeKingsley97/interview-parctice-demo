@@ -70,19 +70,30 @@ export type Dimension = {
   label?: string;
   score?: number;
   reason?: string;
+  reasonZh?: string | null;
 };
 
 export type Report = {
   headline?: string;
+  headlineZh?: string | null;
   summary?: string;
+  summaryZh?: string | null;
   overallScore?: number;
   maxScore?: number;
   dimensions?: Dimension[];
-  moves?: { text?: string; dimensionKey?: string }[];
-  reframes?: { problem?: string; whatYouSaid?: string; sayItLikeThis?: string }[];
-  workedWell?: { summary?: string; quote?: string; quoteSourceSeq?: number } | null;
+  moves?: { text?: string; textZh?: string | null; dimensionKey?: string }[];
+  reframes?: {
+    problem?: string;
+    problemZh?: string | null;
+    whatYouSaid?: string;
+    sayItLikeThis?: string;
+    sayItLikeThisZh?: string | null;
+  }[];
+  workedWell?: { summary?: string; summaryZh?: string | null; quote?: string; quoteSourceSeq?: number } | null;
   sectionRollup?: string;
+  sectionRollupZh?: string | null;
   cameraSummary?: string;
+  cameraSummaryZh?: string | null;
   speechMode?: SpeechMode;
   speechModeReason?: string;
 };

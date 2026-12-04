@@ -183,6 +183,13 @@ class RollupRequest(ContractModel):
 class RollupResponse(ContractModel):
     sectionRollup: str = Field(min_length=1)
     cameraSummary: str = ""
+    sectionRollupZh: str | None = None
+    cameraSummaryZh: str | None = None
+
+    @field_validator("sectionRollupZh", "cameraSummaryZh")
+    @classmethod
+    def blank_rollup_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
 
 class PlanSnapshotSlot(ContractModel):
@@ -209,23 +216,48 @@ class DimensionScore(ContractModel):
     score: int = Field(ge=0, le=10)
     reason: str = Field(min_length=1)
     sourceSeqs: SourceSeqs
+    reasonZh: str | None = None
+
+    @field_validator("reasonZh")
+    @classmethod
+    def blank_reason_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
 
 class Move(ContractModel):
     text: str = Field(min_length=1)
     dimensionKey: DimensionKey
     sourceSeqs: SourceSeqs
+    textZh: str | None = None
+
+    @field_validator("textZh")
+    @classmethod
+    def blank_move_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
 
 class Reframe(ContractModel):
     problem: str = Field(min_length=1)
     sayItLikeThis: str = Field(min_length=1)
     sourceSeqs: SourceSeqs
+    problemZh: str | None = None
+    sayItLikeThisZh: str | None = None
+
+    @field_validator("problemZh", "sayItLikeThisZh")
+    @classmethod
+    def blank_reframe_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
 
 class WorkedWell(ContractModel):
     summary: str = Field(min_length=1)
     sourceSeqs: SourceSeqs
+    summaryZh: str | None = None
+
+    @field_validator("summaryZh")
+    @classmethod
+    def blank_worked_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
 
 class ScoreResponse(ContractModel):
@@ -235,6 +267,13 @@ class ScoreResponse(ContractModel):
     moves: list[Move] = Field(max_length=2)
     reframes: list[Reframe] = Field(max_length=1)
     workedWell: WorkedWell
+    headlineZh: str | None = None
+    summaryZh: str | None = None
+
+    @field_validator("headlineZh", "summaryZh")
+    @classmethod
+    def blank_score_zh_is_null(cls, value: str | None) -> str | None:
+        return _blank_is_null(value)
 
     @field_validator("dimensions")
     @classmethod

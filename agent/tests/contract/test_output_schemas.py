@@ -77,6 +77,22 @@ def test_example_matches_contract_schema(name: str, example: dict, model: type[B
     jsonschema.validate(parsed.model_dump(mode="json"), schema)
 
 
+def test_blank_report_chinese_is_null() -> None:
+    score = {
+        **SCORE_RESPONSE,
+        "headlineZh": "  ",
+        "summaryZh": "",
+        "dimensions": [{**SCORE_RESPONSE["dimensions"][0], "reasonZh": " "}, *SCORE_RESPONSE["dimensions"][1:]],
+    }
+    parsed = ScoreResponse.model_validate(score)
+    assert parsed.headlineZh is None
+    assert parsed.summaryZh is None
+    assert parsed.dimensions[0].reasonZh is None
+    rollup = RollupResponse.model_validate({**ROLLUP_RESPONSE, "sectionRollupZh": "", "cameraSummaryZh": "  "})
+    assert rollup.sectionRollupZh is None
+    assert rollup.cameraSummaryZh is None
+
+
 def test_blank_chinese_reference_is_null() -> None:
     assert TextResponse.model_validate({"text": "Hello?", "textZh": "  "}).textZh is None
     slot = PlanSlotOutput.model_validate(

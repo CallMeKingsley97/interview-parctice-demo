@@ -71,6 +71,8 @@ class OrchestratorSpeechFallbackTest {
                 Mockito.mock(ApplicationEventPublisher.class),
                 props,
                 (sessionId, generation, delayMs, task) -> {
+                },
+                (sessionId, delayMs, task) -> {
                 });
     }
 

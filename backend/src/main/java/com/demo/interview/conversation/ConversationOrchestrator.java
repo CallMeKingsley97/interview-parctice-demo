@@ -50,6 +50,9 @@ public class ConversationOrchestrator {
     private static final String REASON_REQUESTED = "requested";
     private static final String REASON_SERVER_DEFAULT = "server_default";
     private static final String REASON_FALLBACK = "fallback";
+    private static final String LAST_QUESTION_EN =
+            "This is the last question. Please finish your answer.";
+    private static final String LAST_QUESTION_ZH = "这是最后一个问题。请把这题回答完。";
 
     private final SessionEventHub eventHub;
     private final SessionRuntimeRegistry runtimeRegistry;
@@ -62,6 +65,7 @@ public class ConversationOrchestrator {
     private final ApplicationEventPublisher eventPublisher;
     private final InterviewProperties properties;
     private final AnswerSilenceScheduler silenceScheduler;
+    private final WrapUpScheduler wrapUpScheduler;
 
     public ConversationOrchestrator(SessionEventHub eventHub,
                                     SessionRuntimeRegistry runtimeRegistry,
@@ -73,7 +77,8 @@ public class ConversationOrchestrator {
                                     IdGenerator idGenerator,
                                     ApplicationEventPublisher eventPublisher,
                                     InterviewProperties properties,
-                                    AnswerSilenceScheduler silenceScheduler) {
+                                    AnswerSilenceScheduler silenceScheduler,
+                                    WrapUpScheduler wrapUpScheduler) {
         this.eventHub = eventHub;
         this.runtimeRegistry = runtimeRegistry;
         this.executorRegistry = executorRegistry;
@@ -85,6 +90,7 @@ public class ConversationOrchestrator {
         this.eventPublisher = eventPublisher;
         this.properties = properties;
         this.silenceScheduler = silenceScheduler;
+        this.wrapUpScheduler = wrapUpScheduler;
     }
 
     /**
@@ -314,6 +320,7 @@ public class ConversationOrchestrator {
                 openingTurnId);
         speak(sessionId, runtime, openingTurnId, openingText, SessionRuntime.PromptKind.OPENING,
                 () -> askCurrentQuestion(sessionId, false));
+        scheduleWrapUp(sessionId, session.getDurationMs());
     }
 
     private void askCurrentQuestion(String sessionId, boolean publishSpeaking) {
@@ -334,9 +341,17 @@ public class ConversationOrchestrator {
         runtime.discardAnswer();
         runtime.clearPendingUserTurnId();
         runtime.markQuestionAsked();
-        publishQuestion(sessionId, runtime, slot, TurnKind.QUESTION, slot.question(),
-                displayZh(slot.questionZh()), runtime.getFollowUpCount(), turnId);
-        speak(sessionId, runtime, turnId, slot.question(), SessionRuntime.PromptKind.QUESTION,
+        String question = slot.question();
+        String referenceZh = displayZh(slot.questionZh());
+        if (runtime.isWrapUpLatched()) {
+            runtime.setTotalSlots(slot.slotNo());
+            if (runtime.markWrapUpReminderSpoken()) {
+                question = LAST_QUESTION_EN + " " + question;
+                referenceZh = referenceZh == null ? LAST_QUESTION_ZH : LAST_QUESTION_ZH + " " + referenceZh;
+            }
+        }
+        publishQuestion(sessionId, runtime, slot, TurnKind.QUESTION, question, referenceZh, runtime.getFollowUpCount(), turnId);
+        speak(sessionId, runtime, turnId, question, SessionRuntime.PromptKind.QUESTION,
                 () -> finishAiTurn(sessionId, runtime, turnId));
     }
 
@@ -410,6 +425,11 @@ public class ConversationOrchestrator {
         if (text == null || text.isBlank()) {
             if (deferred != null) {
                 deferred.run();
+                return;
+            }
+            if (runtime.isWrapUpLatched() && runtime.hasAskedQuestion()) {
+                pinToAskedSlot(runtime);
+                requestEnding(sessionId);
             }
             return;
         }
@@ -457,6 +477,19 @@ public class ConversationOrchestrator {
             return;
         }
         if (runtime.hasUncommittedAnswer()) {
+            return;
+        }
+        if (runtime.isWrapUpLatched() && runtime.hasAskedQuestion()) {
+            if (outcome.kind() == TurnRegistry.Kind.NEXT_QUESTION
+                    && runtime.getCurrentSlotIndex() > 0) {
+                runtime.setCurrentSlotIndex(runtime.getCurrentSlotIndex() - 1);
+                PlanSlotView answered = runtime.getCurrentSlot();
+                if (answered != null) {
+                    runtime.setCurrentQuestionText(answered.question());
+                }
+            }
+            pinToAskedSlot(runtime);
+            requestEnding(sessionId);
             return;
         }
         String text = outcome.promptText();
@@ -512,8 +545,18 @@ public class ConversationOrchestrator {
         publishAiState(sessionId, AiState.ENDING, turnId);
         String closingText = "That concludes the interview. Thank you for your time. "
                 + "Your feedback report is being generated.";
+        Integer slotNo = null;
+        Integer totalSlots = null;
+        if (runtime.isWrapUpLatched()) {
+            pinToAskedSlot(runtime);
+            PlanSlotView slot = runtime.getCurrentSlot();
+            if (slot != null) {
+                slotNo = slot.slotNo();
+                totalSlots = runtime.getTotalSlots();
+            }
+        }
         publishAiText(sessionId, TurnKind.CLOSING, closingText,
-                "面试到此结束。谢谢你的时间。反馈报告正在生成。", turnId);
+                "面试到此结束。谢谢你的时间。反馈报告正在生成。", turnId, slotNo, totalSlots);
         speak(sessionId, runtime, turnId, closingText, SessionRuntime.PromptKind.CLOSING,
                 () -> finalizeClosing(sessionId, runtime));
     }
@@ -535,6 +578,7 @@ public class ConversationOrchestrator {
     private void speak(String sessionId, SessionRuntime runtime, String turnId, String text,
                        SessionRuntime.PromptKind kind, Runnable after) {
         if (kind != SessionRuntime.PromptKind.OPENING && kind != SessionRuntime.PromptKind.CLOSING
+                && kind != SessionRuntime.PromptKind.WRAP_UP
                 && runtime.hasUncommittedAnswer()) {
             return;
         }
@@ -572,7 +616,59 @@ public class ConversationOrchestrator {
         });
     }
 
+    private void scheduleWrapUp(String sessionId, Long sessionDurationMs) {
+        long duration = sessionDurationMs == null || sessionDurationMs <= 0
+                ? properties.session().durationMs() : sessionDurationMs;
+        long delay = duration - properties.session().wrapUpMs();
+        if (delay <= 0) {
+            executorRegistry.submit(sessionId, () -> openWrapUp(sessionId));
+            return;
+        }
+        wrapUpScheduler.schedule(sessionId, delay,
+                () -> executorRegistry.submit(sessionId, () -> openWrapUp(sessionId)));
+    }
+
+    private void openWrapUp(String sessionId) {
+        SessionRuntime runtime = runtimeRegistry.get(sessionId);
+        if (runtime == null || runtime.isClosingStarted() || !runtime.latchWrapUp()) {
+            return;
+        }
+        log.info("Wrap-up window opened. sessionId={}", sessionId);
+        if (runtime.holdPhase() == SessionRuntime.HoldPhase.COLLECTING && runtime.hasAskedQuestion()) {
+            speakWrapUpReminder(sessionId, runtime);
+        }
+    }
+
+    private void speakWrapUpReminder(String sessionId, SessionRuntime runtime) {
+        if (runtime.isClosingStarted() || !runtime.markWrapUpReminderSpoken()) {
+            return;
+        }
+        runtime.bumpSilenceGeneration();
+        pinToAskedSlot(runtime);
+        String turnId = idGenerator.turnId();
+        publishAiState(sessionId, AiState.SPEAKING, turnId);
+        PlanSlotView slot = runtime.getCurrentSlot();
+        publishQuestion(sessionId, runtime, slot, TurnKind.QUESTION, LAST_QUESTION_EN, LAST_QUESTION_ZH,
+                runtime.getFollowUpCount(), turnId);
+        speak(sessionId, runtime, turnId, LAST_QUESTION_EN, SessionRuntime.PromptKind.WRAP_UP,
+                () -> finishAiTurn(sessionId, runtime, turnId));
+    }
+
+    private void pinToAskedSlot(SessionRuntime runtime) {
+        PlanSlotView slot = runtime.getCurrentSlot();
+        if (slot != null) {
+            runtime.setTotalSlots(slot.slotNo());
+        }
+    }
+
     private void finishAiTurn(String sessionId, SessionRuntime runtime, String turnId) {
+        if (runtime.isClosingStarted()) {
+            return;
+        }
+        if (runtime.isWrapUpLatched() && !runtime.wrapUpReminderSpoken() && runtime.hasAskedQuestion()) {
+            speakWrapUpReminder(sessionId, runtime);
+            return;
+        }
         if (turnId != null && turnId.equals(runtime.getCurrentSpeechTurnId())) {
             runtime.setCurrentSpeechTurnId(null);
         }
@@ -602,10 +698,15 @@ public class ConversationOrchestrator {
     }
 
     private void publishAiText(String sessionId, TurnKind kind, String text, String referenceZh, String turnId) {
+        publishAiText(sessionId, kind, text, referenceZh, turnId, null, null);
+    }
+
+    private void publishAiText(String sessionId, TurnKind kind, String text, String referenceZh, String turnId,
+                               Integer slotNo, Integer totalSlots) {
         SessionRuntime runtime = runtimeRegistry.get(sessionId);
         Integer roundNo = runtime == null ? null : runtime.currentRoundNo();
         eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_AI_TEXT, sessionId, turnId, roundNo,
-                new EventPayloads.AiText(kind.name(), text, true, displayZh(referenceZh))));
+                new EventPayloads.AiText(kind.name(), text, true, displayZh(referenceZh), slotNo, totalSlots)));
     }
 
     private void publishError(String sessionId, String code, String message, boolean fatal, boolean retryable) {
@@ -870,6 +971,10 @@ public class ConversationOrchestrator {
     private void enterCollecting(String sessionId, SessionRuntime runtime) {
         runtime.beginCollecting();
         if (!runtime.hasUncommittedAnswer() && !runtime.hasDeferredOpening()) {
+            if (runtime.isWrapUpLatched() && runtime.hasAskedQuestion() && !runtime.isClosingStarted()) {
+                int generation = runtime.bumpSilenceGeneration();
+                scheduleCommit(sessionId, generation);
+            }
             return;
         }
         int generation = runtime.silenceGeneration();

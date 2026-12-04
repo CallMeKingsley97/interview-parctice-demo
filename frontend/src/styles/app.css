@@ -364,15 +364,39 @@ select.field {
   overflow: hidden;
 }
 
-.stage-main.has-cue {
+.stage-main.has-cue,
+.stage-main.has-intro {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
   align-items: stretch;
   justify-items: stretch;
   width: min(1120px, 100%);
   margin-inline: auto;
   gap: 28px;
 }
+
+.stage-main.has-cue:not(.has-intro) {
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  grid-template-areas: "cue speak";
+}
+
+.stage-main.has-intro:not(.has-cue) {
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  grid-template-areas: "speak intro";
+  width: 100%;
+}
+
+.stage-main.has-intro.has-cue {
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) minmax(220px, 300px);
+  grid-template-areas: "cue speak intro";
+  width: 100%;
+}
+
+.intro-panel { grid-area: intro; }
+
+.cue-panel { grid-area: cue; }
+
+.stage-main.has-cue .stage-speak,
+.stage-main.has-intro .stage-speak { grid-area: speak; }
 
 .stage-speak {
   display: flex;
@@ -387,7 +411,8 @@ select.field {
   overflow: hidden;
 }
 
-.cue-panel {
+.cue-panel,
+.intro-panel {
   align-self: stretch;
   min-height: 0;
   max-height: 100%;
@@ -396,8 +421,16 @@ select.field {
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--card);
-  padding: 14px 14px 6px;
+  padding: 14px 14px 16px;
 }
+
+.intro-panel h2 { margin: 0; font-size: 0.95rem; letter-spacing: -0.02em; }
+
+.intro-panel.is-current { border-color: var(--accent); background: var(--peach); }
+
+.intro-en { margin-top: 12px; font-size: 0.92rem; font-weight: 600; line-height: 1.5; }
+
+.intro-zh { margin-top: 10px; color: var(--muted); font-size: 0.82rem; line-height: 1.5; }
 
 .cue-panel h2, .cue-panel h3 { margin: 0; }
 
@@ -418,6 +451,22 @@ select.field {
 .cue-en { font-size: 0.88rem; font-weight: 600; line-height: 1.35; }
 
 .cue-zh { margin-top: 2px; color: var(--muted); font-size: 0.8rem; line-height: 1.4; }
+
+.cue-label { margin: 0 0 2px; font-size: 0.72rem; font-weight: 700; color: var(--muted); }
+
+.cue-section.is-current .cue-label { color: var(--accent-ink); }
+
+.cue-answer {
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+
+.cue-answer-en, .cue-answer-zh { white-space: pre-line; font-weight: 500; line-height: 1.45; }
+
+.cue-answer-en { font-size: 0.78rem; }
+
+.cue-answer-zh { margin-top: 2px; color: var(--muted); font-size: 0.76rem; }
 
 .orb { width: 168px; height: 168px; position: relative; border-radius: 50%; }
 
@@ -791,6 +840,8 @@ body:has(dialog.confirm[open])::before {
 
 .say-label { color: var(--accent-ink); }
 
+.say-zh { margin-top: 8px; color: var(--muted); font-size: 0.92rem; }
+
 .pull-label { margin-top: 16px; font-weight: 600; }
 
 .pullquote { margin: 10px 0 0; padding-left: 14px; border-left: 3px solid var(--accent); }
@@ -798,9 +849,19 @@ body:has(dialog.confirm[open])::before {
 .review-again { margin-top: 18px; }
 
 @media (max-width: 800px) {
-  .stage-main.has-cue { grid-template-columns: 1fr; width: 100%; }
+  .stage-main.has-cue,
+  .stage-main.has-intro {
+    grid-template-columns: 1fr;
+    grid-template-areas: none;
+    width: 100%;
+  }
+  .stage-main.has-cue .stage-speak,
+  .stage-main.has-intro .stage-speak,
+  .stage-main .intro-panel,
+  .stage-main .cue-panel { grid-area: auto; }
   .stage-speak { order: 1; }
   .cue-panel { order: 2; max-height: 34vh; height: auto; }
+  .intro-panel { order: 3; max-height: 34vh; height: auto; }
   .review-grid, .pair, .score-card { grid-template-columns: 1fr; }
   .stage-head, .sheet, .review-sheet { padding-left: 16px; padding-right: 16px; }
   h1 { font-size: 1.7rem; }

@@ -94,7 +94,9 @@ class OrchestratorQuestionHoldTest {
                 idGenerator,
                 mock(ApplicationEventPublisher.class),
                 props,
-                silence);
+                silence,
+                (sessionId, delayMs, task) -> {
+                });
     }
 
     @Test

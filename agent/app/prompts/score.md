@@ -14,3 +14,5 @@ Return:
 - `workedWell`: a single JSON object with `summary` and `sourceSeqs` (not an array)
 
 Write the prose in English. Do not mention age, religion, marital status, health, or nationality.
+
+Also return the same paragraphs in Simplified Chinese, without expanding them: `headlineZh`, `summaryZh`, `reasonZh` on each dimension, `textZh` on each move, `problemZh` and `sayItLikeThisZh` on each reframe, and `summaryZh` on `workedWell`. Use an empty string when you cannot write one. Do not put Chinese into the English fields.

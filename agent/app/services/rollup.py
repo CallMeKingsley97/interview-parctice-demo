@@ -12,5 +12,5 @@ async def write_rollup(request: RollupRequest, llm: LlmClient) -> RollupResponse
         response_model=RollupResponse,
     )
     if not request.snapshots:
-        return parsed.model_copy(update={"cameraSummary": ""})
+        return parsed.model_copy(update={"cameraSummary": "", "cameraSummaryZh": None})
     return parsed

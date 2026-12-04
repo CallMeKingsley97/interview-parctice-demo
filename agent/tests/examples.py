@@ -117,6 +117,8 @@ ROLLUP_REQUEST: dict[str, Any] = {
 ROLLUP_RESPONSE: dict[str, Any] = {
     "sectionRollup": "Across the answered question, the candidate described a retry approach.",
     "cameraSummary": "At five minutes the candidate was seated and facing the camera.",
+    "sectionRollupZh": "就已回答的那一题，候选人讲了重试做法。",
+    "cameraSummaryZh": "第五分钟时，候选人坐着，面向摄像头。",
 }
 
 SCORE_REQUEST: dict[str, Any] = {
@@ -142,29 +144,35 @@ SCORE_RESPONSE: dict[str, Any] = {
         "The candidate connected the answer to billing requests. "
         "A specific past incident is still missing."
     ),
+    "headlineZh": "回答停在重试这道题上，并说出了一个做法。",
+    "summaryZh": "候选人把回答连到了计费请求。一次具体的过往事件仍然没有。",
     "dimensions": [
         {
             "key": "answer_relevance",
             "score": 8,
             "reason": "The answer addresses retries for billing requests.",
+            "reasonZh": "回答针对的是计费请求的重试。",
             "sourceSeqs": [12],
         },
         {
             "key": "answer_structure",
             "score": 6,
             "reason": "The answer names the mechanism without a sequence of events.",
+            "reasonZh": "回答说出了做法，但没有事件顺序。",
             "sourceSeqs": [12],
         },
         {
             "key": "specific_examples",
             "score": 4,
             "reason": "The answer does not describe one past incident.",
+            "reasonZh": "回答没有讲一次过去发生的事。",
             "sourceSeqs": [12],
         },
     ],
     "moves": [
         {
             "text": "Name one billing incident and the result of the retry policy.",
+            "textZh": "说出一次计费事件，以及重试策略的结果。",
             "dimensionKey": "specific_examples",
             "sourceSeqs": [12],
         }
@@ -172,14 +180,17 @@ SCORE_RESPONSE: dict[str, Any] = {
     "reframes": [
         {
             "problem": "The answer describes a design but not a result.",
+            "problemZh": "回答讲了设计，没有讲结果。",
             "sayItLikeThis": (
                 "On one failed charge, I used exponential backoff and the retry succeeded."
             ),
+            "sayItLikeThisZh": "有一次扣款失败，我用了指数退避，重试成功了。",
             "sourceSeqs": [12],
         }
     ],
     "workedWell": {
         "summary": "The answer stayed on the question and named backoff.",
+        "summaryZh": "回答停在这道题上，并说出了退避。",
         "sourceSeqs": [12],
     },
 }

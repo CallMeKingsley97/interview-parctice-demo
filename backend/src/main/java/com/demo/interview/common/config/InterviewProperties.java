@@ -49,8 +49,8 @@ public record InterviewProperties(
     public record Report(int maxGroundingRetries, int poolCore, int poolMax, int poolQueue) {
     }
 
-    /** 单场面试时长。 */
-    public record Session(long durationMs) {
+    /** 单场面试时长，以及结束前提前收题的剩余时间。 */
+    public record Session(long durationMs, long wrapUpMs) {
     }
 
     /** 截图时刻与大小上限。 */

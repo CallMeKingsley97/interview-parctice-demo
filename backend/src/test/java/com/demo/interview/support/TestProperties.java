@@ -22,7 +22,7 @@ public final class TestProperties {
                 new InterviewProperties.Document(5242880, 20000),
                 new InterviewProperties.Speech(SpeechMode.B1, true, true, 8, 16, 128),
                 new InterviewProperties.Report(1, 4, 8, 32),
-                new InterviewProperties.Session(900000),
+                new InterviewProperties.Session(900000, 90000),
                 new InterviewProperties.Camera(List.of(5, 10, 15), 2097152),
                 new InterviewProperties.Ticket(300),
                 new InterviewProperties.Capacity(128, 25, 50),

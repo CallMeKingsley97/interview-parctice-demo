@@ -8,6 +8,14 @@
     },
     "cameraSummary": {
       "type": "string"
+    },
+    "sectionRollupZh": {
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "cameraSummaryZh": {
+      "type": ["string", "null"],
+      "minLength": 1
     }
   },
   "required": [

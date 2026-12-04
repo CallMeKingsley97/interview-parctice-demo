@@ -98,6 +98,60 @@ class ReportApiTest extends IntegrationTestBase {
         assertThat(report.path("workedWell").path("quoteSourceSeq").asLong()).isEqualTo(1L);
         assertThat(report.path("speechMode").asText()).isEqualTo("B1");
         assertThat(report.path("transcriptSource").asText()).isEqualTo("B1_ASR");
+        assertThat(report.path("headline").asText()).isEqualTo("Solid interview");
+        assertThat(report.path("headlineZh").isNull()).isTrue();
+        assertThat(report.path("sectionRollup").asText()).isEqualTo("Strong ownership across sections.");
+        assertThat(report.path("sectionRollupZh").isNull()).isTrue();
+    }
+
+    @Test
+    void readyReportKeepsChineseBesideTheEnglishAnswer() {
+        com.demo.interview.support.SharedAgent.server().stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(
+                        com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/internal/v1/report"))
+                        .atPriority(1)
+                        .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse()
+                                .withStatus(200)
+                                .withHeader("Content-Type", "application/json")
+                                .withBody(com.demo.interview.support.StubAgent.scoreJsonWithZh())));
+        com.demo.interview.support.SharedAgent.server().stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(
+                        com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/internal/v1/section-rollup"))
+                        .atPriority(1)
+                        .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse()
+                                .withStatus(200)
+                                .withHeader("Content-Type", "application/json")
+                                .withBody("{\"sectionRollup\":\"Strong ownership across sections.\","
+                                        + "\"sectionRollupZh\":\"各题都看得出所有权。\","
+                                        + "\"cameraSummary\":\"Engaged throughout.\","
+                                        + "\"cameraSummaryZh\":\"全程投入。\"}")));
+
+        String sessionId = insertSession("ENDING", "GENERATING");
+        transcriptService.appendFinal(sessionId, "turn_1", 1, 1,
+                "I led the billing migration to Azure and cut latency by forty percent.",
+                TranscriptSource.B1_ASR);
+        transcriptService.updateClassification(sessionId, 1, TranscriptClassification.ANSWER);
+        reportMapperInsertGenerating(sessionId);
+
+        reportGenerationService.generate(sessionId);
+        await().atMost(Duration.ofSeconds(10)).until(() -> "READY".equals(reportStatusOf(sessionId)));
+
+        JsonNode report = http().get("/api/v1/interview/sessions/" + sessionId + "/report").json().path("report");
+        assertThat(report.path("headline").asText()).isEqualTo("Solid interview");
+        assertThat(report.path("headlineZh").asText()).isEqualTo("一场扎实的面试");
+        assertThat(report.path("summaryZh").asText()).isEqualTo("例子清楚，并且有可衡量的影响。");
+        assertThat(report.path("dimensions").get(0).path("reasonZh").asText()).isEqualTo("扣题");
+        assertThat(report.path("moves").get(0).path("textZh").asText()).isEqualTo("把结果量化");
+        assertThat(report.path("reframes").get(0).path("problemZh").asText()).isEqualTo("开头含糊");
+        assertThat(report.path("reframes").get(0).path("sayItLikeThis").asText()).isEqualTo("I led...");
+        assertThat(report.path("reframes").get(0).path("sayItLikeThisZh").asText()).isEqualTo("我主导了……");
+        assertThat(report.path("reframes").get(0).path("whatYouSaid").asText())
+                .isEqualTo("I led the billing migration to Azure and cut latency by forty percent.");
+        assertThat(report.path("workedWell").path("summaryZh").asText()).isEqualTo("所有权清楚");
+        assertThat(report.path("workedWell").path("quote").asText())
+                .isEqualTo("I led the billing migration to Azure and cut latency by forty percent.");
+        assertThat(report.path("sectionRollupZh").asText()).isEqualTo("各题都看得出所有权。");
+        assertThat(report.path("cameraSummaryZh").asText()).isEqualTo("全程投入。");
     }
 
     @Test
