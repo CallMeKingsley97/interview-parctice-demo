@@ -76,6 +76,28 @@ async def test_azure_uses_deployment_url_and_api_key() -> None:
     assert seen[0].url.params["api-version"] == "2024-10-21"
 
 
+async def test_azure_v1_uses_chat_completions_and_api_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+        return httpx.Response(200, json=body)
+
+    settings = _settings(
+        llm_base_url="https://example.openai.azure.com/openai/v1",
+        llm_provider="azure",
+        llm_model="gpt-4.1-mini",
+    )
+    client = _client(settings, handler)
+    await client.complete_json(task="plan", system="Return a JSON object.", user="{}")
+    assert seen[0].headers["api-key"] == "test-key"
+    assert seen[0].url.path == "/openai/v1/chat/completions"
+    assert "api-version" not in seen[0].url.params
+    payload = json.loads(seen[0].content)
+    assert payload["model"] == "gpt-4.1-mini"
+
+
 async def test_timeout_does_not_retry() -> None:
     calls = {"n": 0}
 

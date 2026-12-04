@@ -54,6 +54,7 @@ class ChatCompletionClient:
                     self._url(),
                     headers=self._headers(),
                     json=self._body(system, user, image),
+                    timeout=self._settings.llm_timeout_for(task),
                 )
                 response.raise_for_status()
             except httpx.TimeoutException as exc:
@@ -69,6 +70,9 @@ class ChatCompletionClient:
     def _url(self) -> str:
         base = self._settings.llm_base_url.rstrip("/")
         if self._settings.llm_provider == "azure":
+            # GA v1: model is the deployment name in the JSON body, no api-version.
+            if base.endswith("/openai/v1"):
+                return f"{base}/chat/completions"
             deployment = quote(self._settings.llm_model, safe="")
             version = quote(self._settings.llm_api_version, safe="")
             return f"{base}/openai/deployments/{deployment}/chat/completions?api-version={version}"

@@ -9,7 +9,7 @@
         15
       ]
     },
-    "mediaType": {
+    "mimeType": {
       "enum": [
         "image/jpeg",
         "image/png"
@@ -22,7 +22,7 @@
   },
   "required": [
     "minuteMark",
-    "mediaType",
+    "mimeType",
     "imageBase64"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",

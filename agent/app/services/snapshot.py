@@ -12,6 +12,6 @@ async def analyze_snapshot(request: SnapshotRequest, llm: LlmClient) -> Snapshot
         prompt_name="snapshot",
         user=json.dumps({"minuteMark": request.minuteMark}),
         response_model=SnapshotResponse,
-        image=ImageInput(media_type=request.mediaType, data_base64=request.imageBase64),
+        image=ImageInput(media_type=request.mimeType, data_base64=request.imageBase64),
     )
     return parsed.model_copy(update={"minuteMark": request.minuteMark})

@@ -438,6 +438,8 @@ Agent 调用由后端发起并设置业务超时预算与重试次数；模型�
 
 内部传输固定为后端调用 Agent 服务的 `POST /internal/v1/{plan|classify|clarify|follow-up|section-summary|snapshot-analysis|section-rollup|report}`；请求体和响应体分别对应本节各任务的输入与输出。路径属 backend↔agent 内部实现，不改变本节 JSON schema。
 
+Agent 单次模型调用必须在后端读超时之内返回。默认留出 500ms：写计划、分类、澄清、追问对应 `3000ms`，回答小节、截图分析、小节汇总对应 `8000ms`，评分对应 `15000ms`。
+
 一场面试点名下面 10 个任务。值得追问的判断放在「分类」的返回值里。小节、截图分析和汇总结论不进入对话，也不新开第 11 个对话分支。B1/B2 只换识别和合成的通道。`INVALID_JOB` 和没有回答时的 `EMPTY` 报告不调用评分。
 
 | # | 任务 | 何时点名 | 产出 |
@@ -496,8 +498,8 @@ Agent 调用由后端发起并设置业务超时预算与重试次数；模型�
 
 `CLARIFICATION` 时忽略后三个字段。`followUpCount` 已经为 2 时，后端只采用 `classification`，回答则直接下一槽。相同 roundNo 重放时，分类、缺口和 quote 必须一致。
 
-- 澄清：输入当前问题和原话，输出 `{ "text": "one rephrased sentence" }`；不得增加计数。
-- 追问：仅在后端已经判定 `FOLLOW` 且 `quote` 校验通过后调用。输入当前问题、上一答原话、`quote`、`gap`、当前 `followUpCount`。输出 `{ "text": "one concrete follow-up" }`。这一句必须指向给定的 `quote`，不得输出下一题或教学内容。后端不采用模型自行改写的 `gap`。
+- 澄清：输入 `question` 与候选人原话 `answerText`，输出 `{ "text": "one rephrased sentence" }`；不得增加计数。
+- 追问：仅在后端已经判定 `FOLLOW` 且 `quote` 校验通过后调用。输入 `question`、上一答 `answerText`、`quote`、`gap`、当前 `followUpCount`。输出 `{ "text": "one concrete follow-up" }`。这一句必须指向给定的 `quote`，不得输出下一题或教学内容。后端不采用模型自行改写的 `gap`。
 
 后端对分类非法值、空文本和超时采用可重试错误；重试仍失败则本轮 `ERROR`，不擅自推进 slot。
 
@@ -541,8 +543,8 @@ Agent 输出：
 
 ### 7.5 回答小节、截图分析与汇总
 
-- 回答小节：输入该槽主问题和该槽 `ANSWER` 转写。输出 `{ "slotNo": 1, "text": "one short section summary" }`。不合成、不推送给面试中的对话框。
-- 截图分析：输入这一张图和 `minuteMark`。输出 `{ "minuteMark": 5, "text": "one camera note" }`。失败则该张记空，不重试到挡住面试。
+- 回答小节：输入 `slotNo`、该槽主问题 `question`，以及该槽 `ANSWER` 转写拼成的一段 `answerText`。输出 `{ "slotNo": 1, "text": "one short section summary" }`。不合成、不推送给面试中的对话框。
+- 截图分析：输入 `minuteMark`、`mimeType`（`image/jpeg` 或 `image/png`）和 `imageBase64`。输出 `{ "minuteMark": 5, "text": "one camera note" }`。失败则该张记空，不重试到挡住面试。
 - 小节汇总：输入按 `slotNo` 排列的回答小节，以及按时间排列的截图短句。输出：
 
 ```json
@@ -681,3 +683,4 @@ S0 的“通不通”是人工运行结果；S5 的“已实现”是代码和�
 - `v1.1` 补充：EMPTY report 统一为 `{"emptyReason":"NO_ANSWERS"}`，修正第 8 节旧有的 `report=null` 表述；GET session 明确 `jobTitle`、`company`；固定 backend→agent 内部 HTTP 路径为 `/internal/v1/*`，JSON 形状仍以第 7 节为准。
 - `v1.2`：收口前端行为，不新增路由。简历随第 5.3 节一次提交；开始前修改等于新建一场；麦克风不是暂停；截图时刻用第 3.2 节默认的 5、10、15；票据不续签；报告失败不设重试路由。屏上文案见前端方案。
 - `v1.3`：面试屏保留本场对话。文字整句追加，放在限高区域里滚动；视口贴底时跟随新内容，离开底部时显示回到底部。不逐字输出。打断仍只停未播完的音频。
+- `v1.4`：Agent 入参与后端 DTO 对齐。澄清和追问使用 `answerText`；回答小节使用字符串 `answerText`；截图使用 `mimeType`。模型超时落在后端读超时之内。

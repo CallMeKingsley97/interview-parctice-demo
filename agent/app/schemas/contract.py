@@ -92,7 +92,7 @@ class ClassifyResponse(ContractModel):
 
 class ClarifyRequest(ContractModel):
     question: str = Field(min_length=1)
-    finalText: str = Field(min_length=1)
+    answerText: str = Field(min_length=1)
     context: RoundContext | None = None
 
 
@@ -102,7 +102,7 @@ class TextResponse(ContractModel):
 
 class FollowUpRequest(ContractModel):
     question: str = Field(min_length=1)
-    finalText: str = Field(min_length=1)
+    answerText: str = Field(min_length=1)
     quote: str = Field(min_length=1)
     gap: OpenGap
     followUpCount: int = Field(ge=0, le=1)
@@ -117,7 +117,7 @@ class AnswerTranscript(ContractModel):
 class SectionRequest(ContractModel):
     slotNo: int = Field(ge=1)
     question: str = Field(min_length=1)
-    answers: list[AnswerTranscript] = Field(min_length=1)
+    answerText: str = Field(min_length=1)
 
 
 class SectionResponse(ContractModel):
@@ -127,7 +127,7 @@ class SectionResponse(ContractModel):
 
 class SnapshotRequest(ContractModel):
     minuteMark: MinuteMark
-    mediaType: Literal["image/jpeg", "image/png"]
+    mimeType: Literal["image/jpeg", "image/png"]
     imageBase64: str = Field(min_length=1, max_length=8_000_000)
 
     @field_validator("imageBase64")

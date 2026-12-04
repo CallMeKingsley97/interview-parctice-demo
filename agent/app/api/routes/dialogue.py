@@ -12,7 +12,7 @@ from app.services.clarify import write_clarification
 from app.services.classify import classify_turn
 from app.services.follow_up import write_follow_up
 
-router = APIRouter(prefix="/v1/dialogue", tags=["dialogue"])
+router = APIRouter(prefix="/internal/v1", tags=["dialogue"])
 
 
 @router.post("/classify")

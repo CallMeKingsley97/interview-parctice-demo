@@ -60,7 +60,7 @@ CLASSIFY_RESPONSE: dict[str, Any] = {
 
 CLARIFY_REQUEST: dict[str, Any] = {
     "question": "How would you design a retry policy for a billing API?",
-    "finalText": "Could you say that another way?",
+    "answerText": "Could you say that another way?",
 }
 
 CLARIFY_RESPONSE: dict[str, Any] = {
@@ -69,7 +69,7 @@ CLARIFY_RESPONSE: dict[str, Any] = {
 
 FOLLOW_UP_REQUEST: dict[str, Any] = {
     "question": "How would you design a retry policy for a billing API?",
-    "finalText": "I would add retries, but I am not sure about the backoff.",
+    "answerText": "I would add retries, but I am not sure about the backoff.",
     "quote": "I would add retries",
     "gap": "OUTCOME",
     "followUpCount": 0,
@@ -82,7 +82,7 @@ FOLLOW_UP_RESPONSE: dict[str, Any] = {
 SECTION_REQUEST: dict[str, Any] = {
     "slotNo": 1,
     "question": "How would you design a retry policy for a billing API?",
-    "answers": [{"seq": 12, "text": "I would retry failed billing requests with backoff."}],
+    "answerText": "I would retry failed billing requests with backoff.",
 }
 
 SECTION_RESPONSE: dict[str, Any] = {
@@ -92,7 +92,7 @@ SECTION_RESPONSE: dict[str, Any] = {
 
 SNAPSHOT_REQUEST: dict[str, Any] = {
     "minuteMark": 5,
-    "mediaType": "image/jpeg",
+    "mimeType": "image/jpeg",
     "imageBase64": IMAGE_B64,
 }
 
