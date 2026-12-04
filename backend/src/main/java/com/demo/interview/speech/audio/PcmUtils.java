@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * PcmUtils 16kHz PCM16 mono 音频工具：帧校验、24k 到 16k 线性重采样、100ms 切块。
+ * PcmUtils 16kHz/24kHz PCM16 mono 音频工具：帧校验、16k↔24k 双向线性重采样、100ms 切块。
  */
 public final class PcmUtils {
 
@@ -64,6 +64,34 @@ public final class PcmUtils {
         byte[] output = new byte[outputSamples * 2];
         for (int i = 0; i < outputSamples; i++) {
             double sourcePosition = i * (double) INPUT_SAMPLE_RATE / OUTPUT_SAMPLE_RATE;
+            int leftIndex = (int) Math.floor(sourcePosition);
+            int rightIndex = Math.min(leftIndex + 1, inputSamples - 1);
+            double fraction = sourcePosition - leftIndex;
+            short left = readShort(input, leftIndex);
+            short right = readShort(input, rightIndex);
+            short value = (short) Math.round(left + (right - left) * fraction);
+            output[i * 2] = (byte) (value & 0xFF);
+            output[i * 2 + 1] = (byte) ((value >> 8) & 0xFF);
+        }
+        return output;
+    }
+
+    /**
+     * 16kHz PCM16 mono 线性重采样为 24kHz（GA Realtime 的 whisper-1 输入要求 24k）。
+     *
+     * @param input 16kHz PCM16 小端字节
+     * @return 24kHz PCM16 小端字节
+     */
+    public static byte[] resample16kTo24k(byte[] input) {
+        if (input == null || input.length < 2) {
+            return new byte[0];
+        }
+        int inputSamples = input.length / 2;
+        int outputSamples = (int) Math.round(inputSamples
+                * (double) INPUT_SAMPLE_RATE / OUTPUT_SAMPLE_RATE);
+        byte[] output = new byte[outputSamples * 2];
+        for (int i = 0; i < outputSamples; i++) {
+            double sourcePosition = i * (double) OUTPUT_SAMPLE_RATE / INPUT_SAMPLE_RATE;
             int leftIndex = (int) Math.floor(sourcePosition);
             int rightIndex = Math.min(leftIndex + 1, inputSamples - 1);
             double fraction = sourcePosition - leftIndex;

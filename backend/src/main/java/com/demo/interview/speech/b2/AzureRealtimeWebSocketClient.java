@@ -19,8 +19,9 @@ import java.util.concurrent.TimeUnit;
  */
 public class AzureRealtimeWebSocketClient {
 
-    // 与 RealtimeSpeechChannel 等待 WebSocket 建连的 5s 对齐；不复用 agent 的短连接超时。
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    // 与 RealtimeSpeechChannel 等待 WebSocket 建连的 10s 对齐；不复用 agent 的短连接超时。
+    // 跨区域（如 westus3）TLS 握手实测 2~3s 常态、峰值可超 5s，过短会误降级 B1。
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 
     private final InterviewProperties properties;
     private final JsonCodec jsonCodec;
@@ -50,6 +51,8 @@ public class AzureRealtimeWebSocketClient {
         URI uri = buildUri(realtime);
         // thenApply 保证调用方 future.get() 成功返回时 webSocket 一定已赋值。
         // Azure / OpenAI 继续用 api-key；智谱 GLM 只接受 Authorization: Bearer。
+        // 不请求 Sec-WebSocket-Protocol：Azure Realtime GA 不回显子协议，JDK 客户端会因
+        // RFC 6455 严格校验而拒绝连接；实测不带该头即可建连（见 400 均为限流，非协议协商失败）。
         WebSocket.Builder builder = httpClient.newWebSocketBuilder()
                 .connectTimeout(CONNECT_TIMEOUT);
         if (isGlmHost(realtime.endpoint())) {
@@ -142,20 +145,19 @@ public class AzureRealtimeWebSocketClient {
         String normalized = stripTrailingSlash(endpoint);
         StringBuilder builder = new StringBuilder(normalized);
         boolean hasQuery = normalized.contains("?");
-        // Azure 门户给出的 endpoint 只到主机名时，补官方 Realtime 路径与查询参数。
+        // Azure 门户给出的 endpoint 只到主机名时，补 GA Realtime 路径。
+        // GA 协议：端点为 /openai/v1/realtime?model=<deployment>，不支持 api-version 查询参数
+        // （Preview 已于 2026-04-30 下线，GA 会忽略或拒绝 api-version）。
         if (!hasQuery && normalized.endsWith(".openai.azure.com")) {
-            builder.append("/openai/realtime");
+            builder.append("/openai/v1/realtime");
         }
         char separator = builder.indexOf("?") >= 0 ? '&' : '?';
-        if (!containsQueryParam(builder.toString(), "api-version") && !isBlank(realtime.apiVersion())) {
-            builder.append(separator).append("api-version=").append(realtime.apiVersion());
-            separator = '&';
-        }
-        // GLM 把模型名放在 session.update，URL 上再带 deployment 会被拒绝。
+        // GLM 把模型名放在 session.update，URL 上再带 deployment/model 会被拒绝；
+        // Azure/OpenAI 用 GA 的 model 参数（deployment 配置承载部署名）。
         if (!isGlmHost(realtime.endpoint())
-                && !containsQueryParam(builder.toString(), "deployment")
+                && !containsQueryParam(builder.toString(), "model")
                 && !isBlank(realtime.deployment())) {
-            builder.append(separator).append("deployment=").append(realtime.deployment());
+            builder.append(separator).append("model=").append(realtime.deployment());
         }
         try {
             return URI.create(builder.toString());

@@ -38,7 +38,8 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     private static final String TRANSCRIPTION_MODEL = "whisper-1";
 
     private static final int MAX_TURN_AUDIO_BYTES = 4 * 1024 * 1024;
-    private static final long CONNECT_TIMEOUT_SECONDS = 5;
+    // 需 >= AzureRealtimeWebSocketClient.CONNECT_TIMEOUT：跨区域握手峰值可超 5s。
+    private static final long CONNECT_TIMEOUT_SECONDS = 10;
     private static final String REASON_FALLBACK = "fallback";
 
     private final InterviewProperties properties;
@@ -61,6 +62,8 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     private volatile boolean open;
     private volatile boolean closed;
     private volatile boolean degraded;
+    /** 服务端是否有生成中的 response；无活跃 response 时发 cancel 会被 GA 拒绝并回 error。 */
+    private volatile boolean responseActive;
     private volatile SpeechChannel fallbackChannel;
 
     public RealtimeSpeechChannel(InterviewProperties properties, JsonCodec jsonCodec,
@@ -100,15 +103,23 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             sendGlmSessionUpdate();
             return;
         }
+        // Azure Realtime GA 协议（Preview 于 2026-04-30 下线）：采样率/转写/VAD 移入 audio.input/output 嵌套结构。
+        // 服务端输入固定 24k（16k 仅 MAI 转写模型可用）；create_response/interrupt_response 关闭，
+        // 转写仍由 VAD 提交音频段产生，但回答内容完全由后端 speak() 驱动，模型不得自选问题。
+        Map<String, Object> input = Map.of(
+                "format", Map.of("type", "audio/pcm", "rate", PcmUtils.INPUT_SAMPLE_RATE),
+                "transcription", Map.of("model", TRANSCRIPTION_MODEL),
+                "turn_detection", Map.of(
+                        "type", "server_vad",
+                        "silence_duration_ms", (int) properties.answer().silenceMs(),
+                        "create_response", false,
+                        "interrupt_response", false));
+        Map<String, Object> output = Map.of(
+                "format", Map.of("type", "audio/pcm", "rate", PcmUtils.INPUT_SAMPLE_RATE));
         Map<String, Object> session = Map.of(
                 "type", "realtime",
                 "instructions", RealtimeInstructions.build(context),
-                "input_audio_format", "pcm16",
-                "output_audio_format", "pcm16",
-                "turn_detection", Map.of(
-                        "type", "server_vad",
-                        "silence_duration_ms", (int) properties.answer().silenceMs()),
-                "input_audio_transcription", Map.of("model", TRANSCRIPTION_MODEL));
+                "audio", Map.of("input", input, "output", output));
         client.send(Map.of("type", RealtimeProtocol.SESSION_UPDATE, "session", session));
     }
 
@@ -153,7 +164,9 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         if (!open || !PcmUtils.isValidFrame(pcm16)) {
             return;
         }
-        String base64 = Base64.getEncoder().encodeToString(pcm16);
+        // Azure GA 输入固定 24k，需上采样；GLM 收 16k pcm16，原样发送。
+        byte[] upstream = client.usesGlm() ? pcm16 : PcmUtils.resample16kTo24k(pcm16);
+        String base64 = Base64.getEncoder().encodeToString(upstream);
         try {
             client.send(Map.of(
                     "type", RealtimeProtocol.INPUT_AUDIO_BUFFER_APPEND,
@@ -181,19 +194,33 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         this.audioReceived = false;
         this.speakingTurnActive = true;
         this.endedTurns.remove(turnId);
-        Map<String, Object> item = Map.of(
-                "type", "conversation.item.create",
-                "item", Map.of(
-                        "type", "message",
-                        "role", "assistant",
-                        "content", List.of(Map.of("type", "input_text", "text", text))));
         try {
-            client.send(item);
-            client.send(Map.of(
-                    "type", "response.create",
-                    "response", Map.of(
-                            "modalities", List.of("audio"),
-                            "instructions", "Read the provided assistant message verbatim. Do not add anything.")));
+            if (client.usesGlm()) {
+                // GLM 走 Preview 风格：assistant 消息 + response.create 引用朗读。
+                Map<String, Object> item = Map.of(
+                        "type", "conversation.item.create",
+                        "item", Map.of(
+                                "type", "message",
+                                "role", "assistant",
+                                "content", List.of(Map.of("type", "input_text", "text", text))));
+                client.send(item);
+                client.send(Map.of(
+                        "type", RealtimeProtocol.RESPONSE_CREATE,
+                        "response", Map.of(
+                                "modalities", List.of("audio"),
+                                "instructions", "Read the provided assistant message verbatim. Do not add anything.")));
+            } else {
+                // Azure GA 实测：response.create 引用会话内 assistant 消息不可靠（模型报 "No assistant
+                // message was provided"）；把句子直接嵌进 response.instructions 可稳定逐字朗读。
+                // 句子内的换行压成空格、双引号换成单引号，避免破坏指令边界。
+                String safeText = text.replace('"', '\'').replaceAll("\\s+", " ").trim();
+                Map<String, Object> response = Map.of(
+                        "instructions", "Say exactly the following sentence, adding and changing nothing: \""
+                                + safeText + "\"");
+                client.send(Map.of(
+                        "type", RealtimeProtocol.RESPONSE_CREATE,
+                        "response", response));
+            }
         } catch (SpeechChannelException ex) {
             log.warn("Failed to send realtime speak commands; degrading. turnId={}", turnId, ex);
             degradeToB1("failed to speak: " + ex.getMessage());
@@ -211,7 +238,9 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             return;
         }
         try {
-            if (client.isOpen()) {
+            // GA 下无活跃 response 时发 response.cancel 会回 error 事件（此前会误触发整场降级）；
+            // Azure 只在服务端生成中时取消（responseActive 精确跟踪）。GLM 无此限制，保持原样。
+            if (client.isOpen() && (client.usesGlm() || responseActive)) {
                 client.send(Map.of("type", RealtimeProtocol.RESPONSE_CANCEL));
             }
         } catch (Exception ignored) {
@@ -239,15 +268,28 @@ public class RealtimeSpeechChannel implements SpeechChannel {
                     listener.onFinalTranscript(transcript, TranscriptSource.B2_REALTIME_MODEL);
                 }
             }
-            case RealtimeProtocol.RESPONSE_AUDIO_DELTA -> appendAudio(RealtimeProtocol.delta(event));
-            case RealtimeProtocol.RESPONSE_AUDIO_DONE -> {
+            case RealtimeProtocol.RESPONSE_CREATED -> responseActive = true;
+            case RealtimeProtocol.RESPONSE_AUDIO_DELTA, RealtimeProtocol.RESPONSE_AUDIO_DELTA_LEGACY ->
+                    appendAudio(RealtimeProtocol.delta(event));
+            case RealtimeProtocol.RESPONSE_AUDIO_DONE, RealtimeProtocol.RESPONSE_AUDIO_DONE_LEGACY -> {
                 // audio bytes are flushed on response.done, which carries the turn completion
             }
-            case RealtimeProtocol.RESPONSE_DONE -> handleResponseDone(event);
+            case RealtimeProtocol.RESPONSE_DONE -> {
+                responseActive = false;
+                handleResponseDone(event);
+            }
             case RealtimeProtocol.ERROR -> {
+                String message = RealtimeProtocol.errorMessage(event);
+                if (message != null && message.startsWith("Cancellation failed")) {
+                    // 竞态收尾：cancel 到达时 response 恰好已结束。本轮已按取消处理，
+                    // 会话健康，不降级（GA 对无活跃 response 的 cancel 会回此错误）。
+                    responseActive = false;
+                    log.debug("Benign cancellation race ignored. message={}", message);
+                    return;
+                }
                 // Do not surface the error to the orchestrator when B1 can take over silently:
                 // a non-fatal error makes the orchestrator resume the pending post-speech action early.
-                log.warn("Realtime error event. message={}", RealtimeProtocol.errorMessage(event));
+                log.warn("Realtime error event. message={}", message);
                 degradeToB1("realtime error event");
             }
             default -> log.debug("Ignoring unknown realtime event. type={}", type);
