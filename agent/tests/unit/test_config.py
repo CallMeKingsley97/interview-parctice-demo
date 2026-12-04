@@ -8,16 +8,37 @@ def test_env_file_lives_beside_the_agent_project() -> None:
     assert Settings.model_config["env_file"] == ENV_FILE
 
 
+# application.yml 里后端读超时（毫秒），见 docs/demo-implementation-contract.md 第 7 节。
+BACKEND_READ_BUDGET_MS = {
+    "plan": 10000,
+    "classify": 12000,
+    "clarify": 12000,
+    "follow_up": 12000,
+    "section": 15000,
+    "snapshot": 15000,
+    "rollup": 15000,
+    "score": 25000,
+}
+
+
 def test_model_timeouts_fit_backend_read_budgets() -> None:
     settings = Settings(_env_file=None)
-    assert settings.llm_timeout_for("plan") == 2.5
-    assert settings.llm_timeout_for("classify") == 2.5
-    assert settings.llm_timeout_for("clarify") == 2.5
-    assert settings.llm_timeout_for("follow_up") == 2.5
-    assert settings.llm_timeout_for("section") == 7.5
-    assert settings.llm_timeout_for("snapshot") == 7.5
-    assert settings.llm_timeout_for("rollup") == 7.5
-    assert settings.llm_timeout_for("score") == 14.5
+    assert settings.llm_timeout_for("plan") == 9.0
+    assert settings.llm_timeout_for("classify") == 10.5
+    assert settings.llm_timeout_for("clarify") == 10.5
+    assert settings.llm_timeout_for("follow_up") == 10.5
+    assert settings.llm_timeout_for("section") == 13.5
+    assert settings.llm_timeout_for("snapshot") == 13.5
+    assert settings.llm_timeout_for("rollup") == 13.5
+    assert settings.llm_timeout_for("score") == 23.0
+
+
+def test_every_task_leaves_at_least_one_second_for_structured_error() -> None:
+    """后端读超时必须大于 Agent 模型超时 ≥1000ms，否则 Agent 来不及返回结构化错误就被掐线。"""
+    settings = Settings(_env_file=None)
+    for task, backend_ms in BACKEND_READ_BUDGET_MS.items():
+        gap_ms = backend_ms - settings.llm_timeout_for(task) * 1000
+        assert gap_ms >= 1000, f"{task}: backend {backend_ms}ms vs agent timeout, gap {gap_ms}ms"
 
 
 def test_dotenv_supplies_model_settings(tmp_path: Path, monkeypatch) -> None:

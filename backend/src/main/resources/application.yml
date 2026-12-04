@@ -53,7 +53,7 @@ interview:
   public-base-url: ${PUBLIC_BASE_URL:}
   plan:
     question-count: 4
-    timeout-ms: 3000
+    timeout-ms: 10000
     max-retries: 3
     pool-core: 4
     pool-max: 8
@@ -99,9 +99,9 @@ interview:
   agent:
     base-url: ${AGENT_BASE_URL:http://localhost:8000}
     connect-timeout-ms: 500
-    dialogue-read-timeout-ms: 3000
-    summary-read-timeout-ms: 8000
-    report-read-timeout-ms: 15000
+    dialogue-read-timeout-ms: 12000
+    summary-read-timeout-ms: 15000
+    report-read-timeout-ms: 25000
     dialogue-max-retries: 1
     max-concurrent-calls: 64
     internal-token: ${AGENT_INTERNAL_TOKEN:}
