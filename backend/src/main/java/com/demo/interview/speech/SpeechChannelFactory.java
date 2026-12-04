@@ -6,6 +6,8 @@ import com.demo.interview.common.type.SpeechMode;
 import com.demo.interview.speech.b1.AzureSpeechSdkFactory;
 import com.demo.interview.speech.b1.PipelineSpeechChannel;
 import com.demo.interview.speech.b2.RealtimeSpeechChannel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +18,8 @@ import java.util.concurrent.Executor;
  */
 @Component
 public class SpeechChannelFactory {
+
+    private static final Logger log = LoggerFactory.getLogger(SpeechChannelFactory.class);
 
     public static final String REASON_REQUESTED = "requested";
     public static final String REASON_SERVER_DEFAULT = "server_default";
@@ -62,6 +66,9 @@ public class SpeechChannelFactory {
                 return new SpeechChannelSession(realtime, SpeechMode.B2, reason);
             } catch (RuntimeException ex) {
                 // B2 failed: keep session/slot/turn/transcript and fall back to B1.
+                // 记录原因，否则降级只在页面可见、日志里无从定位。
+                log.warn("B2 channel open failed; falling back to B1. sessionId={}, error={}",
+                        context.sessionId(), ex.getMessage());
                 if (realtime != null) {
                     closeQuietly(realtime);
                 }
