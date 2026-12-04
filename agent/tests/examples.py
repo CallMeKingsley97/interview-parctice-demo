@@ -1,0 +1,182 @@
+import base64
+from typing import Any
+
+IMAGE_B64 = base64.b64encode(b"fake-image").decode()
+
+PLAN_REQUEST: dict[str, Any] = {
+    "jdText": "Build HTTP APIs and own reliability for the billing service.",
+    "resumeText": "",
+    "language": "en-US",
+    "slots": [
+        {
+            "slotNo": 1,
+            "type": "TECHNICAL",
+            "focus": "reliability",
+            "competency": "design a retry policy",
+        }
+    ],
+}
+
+PLAN_RESPONSE: dict[str, Any] = {
+    "seniority": "mid",
+    "candidateBrief": (
+        "The candidate is practicing for a backend role. "
+        "The resume was not provided, so the questions stay general. "
+        "The plan focuses on how they would design a reliable API. "
+        "No personal employment history is assumed."
+    ),
+    "roleSummary": "Backend engineer responsible for billing APIs and reliability.",
+    "fitSummary": {"strengths": ["API design"], "gaps": ["Production incidents"]},
+    "slots": [
+        {
+            "slotNo": 1,
+            "question": "How would you design a retry policy for a billing API?",
+            "profileHook": None,
+        }
+    ],
+}
+
+CLASSIFY_REQUEST: dict[str, Any] = {
+    "question": "How would you design a retry policy for a billing API?",
+    "finalText": "I would add retries, but I am not sure about the backoff.",
+    "roundNo": 1,
+    "followUpCount": 0,
+    "context": {
+        "candidateBrief": "General candidate.",
+        "roleSummary": "Backend engineer.",
+        "previousAnswerSummary": "",
+        "slotNo": 1,
+        "focus": "reliability",
+        "competency": "design a retry policy",
+    },
+}
+
+CLASSIFY_RESPONSE: dict[str, Any] = {
+    "classification": "ANSWER",
+    "followDecision": "FOLLOW",
+    "gap": "OUTCOME",
+    "quote": "I would add retries",
+}
+
+CLARIFY_REQUEST: dict[str, Any] = {
+    "question": "How would you design a retry policy for a billing API?",
+    "finalText": "Could you say that another way?",
+}
+
+CLARIFY_RESPONSE: dict[str, Any] = {
+    "text": "If a billing request fails, how would you decide whether to try it again?",
+}
+
+FOLLOW_UP_REQUEST: dict[str, Any] = {
+    "question": "How would you design a retry policy for a billing API?",
+    "finalText": "I would add retries, but I am not sure about the backoff.",
+    "quote": "I would add retries",
+    "gap": "OUTCOME",
+    "followUpCount": 0,
+}
+
+FOLLOW_UP_RESPONSE: dict[str, Any] = {
+    "text": "You said you would add retries. What happened when a request still failed?",
+}
+
+SECTION_REQUEST: dict[str, Any] = {
+    "slotNo": 1,
+    "question": "How would you design a retry policy for a billing API?",
+    "answers": [{"seq": 12, "text": "I would retry failed billing requests with backoff."}],
+}
+
+SECTION_RESPONSE: dict[str, Any] = {
+    "slotNo": 1,
+    "text": "The candidate described retries with backoff, without a concrete incident.",
+}
+
+SNAPSHOT_REQUEST: dict[str, Any] = {
+    "minuteMark": 5,
+    "mediaType": "image/jpeg",
+    "imageBase64": IMAGE_B64,
+}
+
+SNAPSHOT_RESPONSE: dict[str, Any] = {
+    "minuteMark": 5,
+    "text": "A person is seated and facing the camera.",
+}
+
+ROLLUP_REQUEST: dict[str, Any] = {
+    "sections": [
+        {
+            "slotNo": 1,
+            "text": "The candidate described retries with backoff, without a concrete incident.",
+        }
+    ],
+    "snapshots": [{"minuteMark": 5, "text": "A person is seated and facing the camera."}],
+}
+
+ROLLUP_RESPONSE: dict[str, Any] = {
+    "sectionRollup": "Across the answered question, the candidate described a retry approach.",
+    "cameraSummary": "At five minutes the candidate was seated and facing the camera.",
+}
+
+SCORE_REQUEST: dict[str, Any] = {
+    "plan": {
+        "seniority": "mid",
+        "candidateBrief": PLAN_RESPONSE["candidateBrief"],
+        "roleSummary": PLAN_RESPONSE["roleSummary"],
+        "fitSummary": PLAN_RESPONSE["fitSummary"],
+        "slots": [
+            {
+                "slotNo": 1,
+                "question": PLAN_RESPONSE["slots"][0]["question"],
+                "profileHook": None,
+            }
+        ],
+    },
+    "answers": [{"seq": 12, "text": "I would retry failed billing requests with backoff."}],
+}
+
+SCORE_RESPONSE: dict[str, Any] = {
+    "headline": "The answer stayed on the retry question and named a mechanism.",
+    "summary": (
+        "The candidate connected the answer to billing requests. "
+        "A specific past incident is still missing."
+    ),
+    "dimensions": [
+        {
+            "key": "answer_relevance",
+            "score": 8,
+            "reason": "The answer addresses retries for billing requests.",
+            "sourceSeqs": [12],
+        },
+        {
+            "key": "answer_structure",
+            "score": 6,
+            "reason": "The answer names the mechanism without a sequence of events.",
+            "sourceSeqs": [12],
+        },
+        {
+            "key": "specific_examples",
+            "score": 4,
+            "reason": "The answer does not describe one past incident.",
+            "sourceSeqs": [12],
+        },
+    ],
+    "moves": [
+        {
+            "text": "Name one billing incident and the result of the retry policy.",
+            "dimensionKey": "specific_examples",
+            "sourceSeqs": [12],
+        }
+    ],
+    "reframes": [
+        {
+            "problem": "The answer describes a design but not a result.",
+            "sayItLikeThis": (
+                "On one failed charge, I used exponential backoff and the retry succeeded."
+            ),
+            "sourceSeqs": [12],
+        }
+    ],
+    "workedWell": {
+        "summary": "The answer stayed on the question and named backoff.",
+        "sourceSeqs": [12],
+    },
+}
