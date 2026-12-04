@@ -184,9 +184,43 @@ export function InterviewScreen() {
         </div>
       </div>
       <div className="stage-controls">
-        <div className="ctrl-mic" role="status" aria-label={t("micOn")}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V7a3 3 0 1 0-6 0v4a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" /></svg>
-        </div>
+        <button
+          type="button"
+          className="ctrl-mic"
+          aria-pressed={state.voiceLive}
+          disabled={state.ending}
+          onClick={() => void actions.toggleMic()}
+        >
+          <span className="visually-hidden">{state.voiceLive ? t("micMute") : t("micUnmute")}</span>
+          <svg
+            className="ctrl-mic-ring"
+            viewBox="0 0 52 52"
+            role={state.voiceLive ? "progressbar" : undefined}
+            aria-hidden={state.voiceLive ? undefined : true}
+            aria-valuemin={state.voiceLive ? 0 : undefined}
+            aria-valuemax={state.voiceLive ? 100 : undefined}
+            aria-valuenow={state.voiceLive ? Math.round(state.micLevel * 100) : undefined}
+            aria-label={state.voiceLive ? t("micLevel") : undefined}
+          >
+            <circle className="ctrl-mic-track" cx="26" cy="26" r="22" fill="none" strokeWidth="3.5" />
+            <circle
+              className="ctrl-mic-level"
+              cx="26"
+              cy="26"
+              r="22"
+              fill="none"
+              strokeWidth="3.5"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={100 - Math.round(state.micLevel * 100)}
+              transform="rotate(-90 26 26)"
+            />
+          </svg>
+          <svg className="ctrl-mic-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V7a3 3 0 1 0-6 0v4a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
+            {!state.voiceLive && <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" d="M5 19 L19 5" />}
+          </svg>
+        </button>
         {state.serverCamera && (
           <button type="button" className="ctrl-cam" aria-pressed={camera.live} onClick={() => { if (camera.live) camera.stop(); else void camera.start().catch(() => actions.showBanner("k:cameraBlocked")); }}>
             <span className="visually-hidden">{camera.live ? t("cameraOff") : t("cameraOn")}</span>

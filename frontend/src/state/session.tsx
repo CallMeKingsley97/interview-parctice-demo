@@ -3,6 +3,7 @@ import { withTicket } from "../api/client";
 import { createSession, endSession, getReport, getSession, parseDocument, retryPlan, startSession } from "../api/endpoints";
 import { ApiError, type QuestionType, type Report, type ServerEvent, type SpeechMode } from "../api/types";
 import { startCapture } from "../audio/capture";
+import { heardLevel } from "../audio/level";
 import { labelsHidden, listMicrophones, micErrorText, preferredMicrophoneId, runMicCheck, unlockMicrophones } from "../audio/micCheck";
 import { PlayerQueue } from "../audio/player";
 import { SAMPLE_CASES } from "../features/setup/presets";
@@ -38,6 +39,7 @@ export type AppState = LiveState & {
   micPassedDeviceId: string | null;
   micMessage: string;
   micLevel: number;
+  voiceLive: boolean;
   checking: boolean;
   submitting: boolean;
   starting: boolean;
@@ -79,6 +81,7 @@ function initialState(): AppState {
     micPassedDeviceId: null,
     micMessage: "",
     micLevel: 0,
+    voiceLive: false,
     checking: false,
     submitting: false,
     starting: false,
@@ -103,6 +106,7 @@ type SessionActions = {
   editJob: () => void;
   start: () => Promise<void>;
   endInterview: () => Promise<void>;
+  toggleMic: () => Promise<void>;
   practiceAnother: () => void;
   clearBanner: () => void;
   showBanner: (message: string) => void;
@@ -137,6 +141,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const unlockingMic = useRef(false);
   const voicedMs = useRef(0);
   const bargeFor = useRef<string | null>(null);
+  const levelPosted = useRef(-1);
+  const levelHeld = useRef(0);
+  const micWanted = useRef(true);
   const closingSpoken = useRef(false);
   const ttsBeganAfterEnd = useRef(false);
   const terminalAt = useRef(0);
@@ -168,6 +175,72 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   function stopCapture() {
     stopMic.current?.();
     stopMic.current = null;
+    levelPosted.current = -1;
+    levelHeld.current = 0;
+    if (stateRef.current.voiceLive || stateRef.current.micLevel > 0) {
+      patch({ voiceLive: false, micLevel: 0 });
+    }
+  }
+
+  function publishLevel(raw: number) {
+    const shown = heardLevel(raw);
+    const next = shown >= levelHeld.current ? shown : levelHeld.current * 0.7;
+    const resting = next < 0.04 ? 0 : next;
+    levelHeld.current = resting;
+    const percent = Math.round(resting * 100);
+    if (percent === levelPosted.current) return;
+    levelPosted.current = percent;
+    patch({ micLevel: resting });
+  }
+
+  function onMicFrame(pcm: ArrayBuffer, rms: number) {
+    const live = stateRef.current;
+    const socketOpen = !live.ending && audioWs.current?.readyState === WebSocket.OPEN;
+    if (socketOpen && micWanted.current) {
+      audioWs.current?.send(pcm);
+    } else if (live.voiceLive) {
+      levelPosted.current = -1;
+      levelHeld.current = 0;
+      patch({ voiceLive: false, micLevel: 0 });
+    }
+    if (!micWanted.current || live.speechMode !== "B1" || live.aiState !== "SPEAKING" || !live.turnId || bargeFor.current === live.turnId) {
+      if (live.aiState !== "SPEAKING") voicedMs.current = 0;
+      return;
+    }
+    if (rms >= 0.05) {
+      voicedMs.current += 40;
+      if (voicedMs.current >= 300) {
+        bargeFor.current = live.turnId;
+        clientSeq.current += 1;
+        sendEvent({
+          type: "BARGE_IN",
+          clientSeq: clientSeq.current,
+          payload: { turnId: live.turnId, lastPlayedAudioSeq: player.current.lastPlayedAudioSeq },
+        });
+        player.current.stop(true);
+      }
+    } else {
+      voicedMs.current = 0;
+    }
+  }
+
+  async function openMic() {
+    const ctx = audioCtx.current;
+    if (!ctx || stateRef.current.ending || !micWanted.current) return;
+    if (stopMic.current) return;
+    try {
+      await ctx.resume();
+      const capture = await startCapture(ctx, stateRef.current.deviceId, onMicFrame, publishLevel);
+      if (!micWanted.current || stateRef.current.ending) {
+        capture.stop();
+        return;
+      }
+      stopMic.current = capture.stop;
+      levelPosted.current = -1;
+      patch({ voiceLive: audioWs.current?.readyState === WebSocket.OPEN, micLevel: 0 });
+    } catch (err) {
+      patch({ banner: micErrorText(err), voiceLive: false, micLevel: 0 });
+    }
   }
 
   function dropConnection() {
@@ -196,6 +269,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       sessionId: null,
       deviceId: current.deviceId,
       mics: current.mics,
+      micLevel: 0,
+      voiceLive: false,
     }));
   }
 
@@ -309,6 +384,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         settled = true;
         window.clearTimeout(timer);
         resolve();
+      };
+      socket.onclose = () => {
+        if (audioWs.current !== socket) return;
+        levelPosted.current = -1;
+        levelHeld.current = 0;
+        patch({ voiceLive: false, micLevel: 0 });
       };
       socket.onerror = () => {
         if (settled) return;
@@ -663,36 +744,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           ending: false,
           reportStatus: "",
           banner: "",
+          voiceLive: false,
+          micLevel: 0,
         }));
         await openAudio(current.audioUrl, current.audioTicket);
-        try {
-          const capture = await startCapture(ctx, stateRef.current.deviceId, (pcm, rms) => {
-            const live = stateRef.current;
-            if (!live.ending && audioWs.current?.readyState === WebSocket.OPEN) audioWs.current.send(pcm);
-            if (live.speechMode !== "B1" || live.aiState !== "SPEAKING" || !live.turnId || bargeFor.current === live.turnId) {
-              if (live.aiState !== "SPEAKING") voicedMs.current = 0;
-              return;
-            }
-            if (rms >= 0.05) {
-              voicedMs.current += 40;
-              if (voicedMs.current >= 300) {
-                bargeFor.current = live.turnId;
-                clientSeq.current += 1;
-                sendEvent({
-                  type: "BARGE_IN",
-                  clientSeq: clientSeq.current,
-                  payload: { turnId: live.turnId, lastPlayedAudioSeq: player.current.lastPlayedAudioSeq },
-                });
-                player.current.stop(true);
-              }
-            } else {
-              voicedMs.current = 0;
-            }
-          });
-          stopMic.current = capture.stop;
-        } catch (err) {
-          patch({ banner: micErrorText(err) });
-        }
+        micWanted.current = true;
+        await openMic();
       } catch (err) {
         const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : "k:startFail";
         if (started) leaveToSetup("k:expired");
@@ -703,6 +760,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           patch({ starting: false, banner: message });
         }
       }
+    },
+    async toggleMic() {
+      if (stateRef.current.ending || stateRef.current.screen !== "interview") return;
+      if (stateRef.current.voiceLive) {
+        micWanted.current = false;
+        stopCapture();
+        return;
+      }
+      micWanted.current = true;
+      if (stopMic.current) {
+        stopMic.current();
+        stopMic.current = null;
+      }
+      if (!audioCtx.current) {
+        patch({ voiceLive: true, micLevel: 0.72 });
+        return;
+      }
+      await openMic();
     },
     async endInterview() {
       const id = stateRef.current.sessionId;
