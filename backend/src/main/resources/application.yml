@@ -55,7 +55,7 @@ interview:
     min-questions: 6
     question-seconds: 90
     min-question-seconds: 40
-    timeout-ms: 10000
+    timeout-ms: 20000
     max-retries: 3
     pool-core: 4
     pool-max: 8

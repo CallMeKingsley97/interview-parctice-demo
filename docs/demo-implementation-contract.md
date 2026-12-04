@@ -1,6 +1,6 @@
 # Demo 统一实现合同：前端、后端与 Agent
 
-> 版本：v1.5（2026-12-04）
+> 版本：v1.7（2026-12-04）
 > 状态：唯一实现真相（implementation contract）
 > 适用范围：模拟面试 demo 的前端、Java 后端、Agent 调用与联调
 >
@@ -81,7 +81,7 @@ DocumentParseStatus = SUCCESS | FAILED
 | `interview.plan.question-seconds` | `90` | 否；用来算初始题数。15 分钟得到 10 道 |
 | `interview.plan.min-question-seconds` | `40` | 否；用来算含续题的上限。15 分钟得到 22 道 |
 | `interview.answer.silence-ms` | `5000` | 否；实际值写入本场诊断信息 |
-| `interview.plan.timeout-ms` | `10000` | 是超时行为；具体网络预算可调 |
+| `interview.plan.timeout-ms` | `20000` | 是超时行为；具体网络预算可调 |
 | `interview.plan.max-retries` | `3` | 是；表示首次调用失败后最多重试三次 |
 | `interview.document.max-bytes` | `5242880` | 否；上传超限必须拒绝 |
 | `interview.document.max-chars` | `20000` | 否；解析结果超限返回 `truncated=true` |
@@ -441,7 +441,7 @@ Agent 调用由后端发起并设置业务超时预算与重试次数；模型�
 
 内部传输固定为后端调用 Agent 服务的 `POST /internal/v1/{plan|classify|clarify|follow-up|section-summary|snapshot-analysis|section-rollup|report}`；请求体和响应体分别对应本节各任务的输入与输出。路径属 backend↔agent 内部实现，不改变本节 JSON schema。
 
-Agent 单次模型调用必须在后端读超时之内返回，且至少留出 1000ms 让 Agent 返回结构化错误，而不是被后端掐线。默认：写计划 `10000ms`（Agent `9s`），分类、澄清、追问 `12000ms`（Agent `10.5s`），回答小节、截图分析、小节汇总 `15000ms`（Agent `13.5s`），评分 `25000ms`（Agent `23s`）。后端读超时必须始终大于 Agent 内部模型超时。
+Agent 单次模型调用必须在后端读超时之内返回，且至少留出 1000ms 让 Agent 返回结构化错误，而不是被后端掐线。默认：写计划 `20000ms`（Agent `18s`），分类、澄清、追问 `12000ms`（Agent `10.5s`），回答小节、截图分析、小节汇总 `15000ms`（Agent `13.5s`），评分 `25000ms`（Agent `23s`）。后端读超时必须始终大于 Agent 内部模型超时。
 
 一场面试点名下面 10 个任务。值得追问的判断放在「分类」的返回值里。小节、截图分析和汇总结论不进入对话，也不新开第 11 个对话分支。B1/B2 只换识别和合成的通道。`INVALID_JOB` 和没有回答时的 `EMPTY` 报告不调用评分。
 
@@ -689,3 +689,5 @@ S0 的“通不通”是人工运行结果；S5 的“已实现”是代码和�
 - `v1.4`：Agent 入参与后端 DTO 对齐。澄清和追问使用 `answerText`；回答小节使用字符串 `answerText`；截图使用 `mimeType`。模型超时落在后端读超时之内。
 - `v1.5`：放宽 Agent 链路超时。后端 `interview.plan.timeout-ms` 3000→10000，`dialogue-read-timeout-ms` 3000→12000，`summary-read-timeout-ms` 8000→15000，`report-read-timeout-ms` 15000→25000；Agent 内部模型超时对应改为 9s / 10.5s / 13.5s / 23s。原因是实测模型单次往返 ≥2.6s，原 2.5s 预算在模型返回前就触发，后端 3.0s 又比 Agent 只多 0.5s，Agent 来不及返回结构化错误就被掐线，最终被重试 3 次打成 `PLAN_FAILED`。层级要求：后端读超时 > Agent 内部超时，留 ≥1000ms 余量。
 - `v1.6`：初始主问题数改为按本场时长计算。去掉 `interview.plan.question-count`。15 分钟默认 10 道，含续题上限 22 道。最后一槽完成时，收尾窗口未开且未到上限则再补 1 道。勾了自我介绍时，只有第 1 槽口播固定邀请。
+
+- `v1.7`：写计划超时再次放宽。intro 功能后计划输出翻倍（6~7 槽含 `textZh`），实测 8~10s，旧 9s 预算稳定触发 `MODEL_TIMEOUT`。后端 `interview.plan.timeout-ms` 10000→20000，Agent 内部超时 9s→18s，仍保留 ≥2000ms 结构化错误余量。
