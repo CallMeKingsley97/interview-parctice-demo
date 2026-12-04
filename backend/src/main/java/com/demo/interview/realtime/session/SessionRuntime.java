@@ -2,9 +2,11 @@ package com.demo.interview.realtime.session;
 
 import com.demo.interview.common.type.FollowGap;
 import com.demo.interview.common.type.SpeechMode;
+import com.demo.interview.common.type.TranscriptSource;
 import com.demo.interview.plan.domain.PlanSlotView;
 import com.demo.interview.speech.SpeechChannel;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,6 +56,17 @@ public final class SessionRuntime {
     private volatile String roleSummary;
     private volatile boolean eventConnected;
     private volatile boolean audioConnected;
+
+    private final List<String> answerSegments = new ArrayList<>();
+    private HoldPhase holdPhase = HoldPhase.IDLE;
+    private PromptKind promptKind = PromptKind.NONE;
+    private String openPartial;
+    private int silenceGeneration;
+    private int armedGeneration = -1;
+    private boolean silenceElapsed;
+    private Runnable deferredOpening;
+    private boolean questionAsked;
+    private TranscriptSource answerSource;
 
     public SessionRuntime(String sessionId) {
         this.sessionId = sessionId;
@@ -370,5 +383,220 @@ public final class SessionRuntime {
 
     public void setAudioConnected(boolean audioConnected) {
         this.audioConnected = audioConnected;
+    }
+
+    public HoldPhase holdPhase() {
+        return holdPhase;
+    }
+
+    public PromptKind promptKind() {
+        return promptKind;
+    }
+
+    /**
+     * 开始念开场、主问题、追问、澄清或收尾。
+     *
+     * @param kind 这一句的角色
+     */
+    public void beginPrompting(PromptKind kind) {
+        this.holdPhase = HoldPhase.PROMPTING;
+        this.promptKind = kind == null ? PromptKind.NONE : kind;
+    }
+
+    /** 进入听这一题。槽号和题目原文保持不变。 */
+    public void beginCollecting() {
+        this.holdPhase = HoldPhase.COLLECTING;
+    }
+
+    public boolean hasAskedQuestion() {
+        return questionAsked;
+    }
+
+    /** 主问题已经开始念。开场打断期间收集到的话不能当成回答。 */
+    public void markQuestionAsked() {
+        this.questionAsked = true;
+    }
+
+    /**
+     * 记下开场被打断后要推迟的「念第一题」。
+     *
+     * @param action 静音到期且主问题还没念过时执行
+     */
+    public void deferOpening(Runnable action) {
+        this.deferredOpening = action;
+    }
+
+    public boolean hasDeferredOpening() {
+        return deferredOpening != null;
+    }
+
+    /**
+     * 取出并清除推迟的开场后续动作。只成功一次。
+     *
+     * @return 动作；没有则返回 null
+     */
+    public Runnable takeDeferredOpening() {
+        Runnable action = deferredOpening;
+        deferredOpening = null;
+        return action;
+    }
+
+    /**
+     * 用识别器当前整句假设替换开口片段。识别器每次 partial 都是全文，不能逐次拼接。
+     *
+     * @param text 当前假设
+     * @return 新的静音代次
+     */
+    public int notePartial(String text) {
+        openPartial = text == null ? "" : text.trim();
+        silenceElapsed = false;
+        return ++silenceGeneration;
+    }
+
+    /**
+     * 把一句定稿收进回答缓冲。定稿替换尚未落段的 partial，避免同一句出现两次。
+     *
+     * @param text 定稿
+     * @return 新的静音代次
+     */
+    public int noteFinal(String text) {
+        openPartial = null;
+        silenceElapsed = false;
+        if (text != null && !text.isBlank()) {
+            answerSegments.add(text.trim());
+        }
+        return ++silenceGeneration;
+    }
+
+    public void noteAnswerSource(TranscriptSource source) {
+        if (source != null) {
+            this.answerSource = source;
+        }
+    }
+
+    public TranscriptSource takeAnswerSource() {
+        TranscriptSource source = answerSource;
+        answerSource = null;
+        return source;
+    }
+
+    public int silenceGeneration() {
+        return silenceGeneration;
+    }
+
+    public boolean isCurrentGeneration(int generation) {
+        return generation == silenceGeneration;
+    }
+
+    /**
+     * 占用这一代静音计时。成功后再有人用同一代次提交会失败。
+     *
+     * @param generation 预约时的代次
+     * @return 仍是当前代次时返回 true
+     */
+    public boolean claimGeneration(int generation) {
+        if (generation != silenceGeneration) {
+            return false;
+        }
+        silenceGeneration++;
+        silenceElapsed = false;
+        if (armedGeneration == generation) {
+            armedGeneration = -1;
+        }
+        return true;
+    }
+
+    /**
+     * 给还没有转写的推迟开场分配一代计时。
+     *
+     * @return 新代次
+     */
+    public int bumpSilenceGeneration() {
+        silenceElapsed = false;
+        return ++silenceGeneration;
+    }
+
+    /**
+     * 登记这一代已经排了静音任务。同一代次重复登记返回 false。
+     *
+     * @param generation 代次
+     * @return 首次登记返回 true
+     */
+    public boolean armSilence(int generation) {
+        if (armedGeneration == generation) {
+            return false;
+        }
+        armedGeneration = generation;
+        return true;
+    }
+
+    /**
+     * 这一代静音任务已经触发或被替换时清掉登记。
+     *
+     * @param generation 代次
+     */
+    public void disarmSilence(int generation) {
+        if (armedGeneration == generation) {
+            armedGeneration = -1;
+        }
+    }
+
+    public void markSilenceElapsed(int generation) {
+        if (generation == silenceGeneration) {
+            silenceElapsed = true;
+        }
+    }
+
+    public boolean silenceElapsed() {
+        return silenceElapsed;
+    }
+
+    public boolean hasUncommittedAnswer() {
+        return !answerSegments.isEmpty() || (openPartial != null && !openPartial.isBlank());
+    }
+
+    /**
+     * 拼出当前题已收集的全文并清空缓冲。
+     *
+     * @return 全文；什么都没有时返回 null
+     */
+    public String takeAnswer() {
+        if (openPartial != null && !openPartial.isBlank()) {
+            answerSegments.add(openPartial.trim());
+            openPartial = null;
+        }
+        if (answerSegments.isEmpty()) {
+            return null;
+        }
+        String joined = String.join(" ", answerSegments);
+        answerSegments.clear();
+        return joined;
+    }
+
+    /** 丢掉当前题缓冲。开场打断的那一轮不入库。 */
+    public void discardAnswer() {
+        answerSegments.clear();
+        openPartial = null;
+        answerSource = null;
+        silenceElapsed = false;
+        silenceGeneration++;
+        armedGeneration = -1;
+    }
+
+    /** 当前题锁阶段。 */
+    public enum HoldPhase {
+        IDLE,
+        PROMPTING,
+        COLLECTING
+    }
+
+    /** 正在念的那一句扮演什么角色。打断时用它决定后续动作。 */
+    public enum PromptKind {
+        NONE,
+        OPENING,
+        QUESTION,
+        FOLLOW_UP,
+        CLARIFICATION,
+        CLOSING
     }
 }

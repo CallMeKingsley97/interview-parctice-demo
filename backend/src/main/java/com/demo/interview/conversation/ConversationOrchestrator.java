@@ -61,6 +61,7 @@ public class ConversationOrchestrator {
     private final IdGenerator idGenerator;
     private final ApplicationEventPublisher eventPublisher;
     private final InterviewProperties properties;
+    private final AnswerSilenceScheduler silenceScheduler;
 
     public ConversationOrchestrator(SessionEventHub eventHub,
                                     SessionRuntimeRegistry runtimeRegistry,
@@ -71,7 +72,8 @@ public class ConversationOrchestrator {
                                     SpeechChannelFactory speechChannelFactory,
                                     IdGenerator idGenerator,
                                     ApplicationEventPublisher eventPublisher,
-                                    InterviewProperties properties) {
+                                    InterviewProperties properties,
+                                    AnswerSilenceScheduler silenceScheduler) {
         this.eventHub = eventHub;
         this.runtimeRegistry = runtimeRegistry;
         this.executorRegistry = executorRegistry;
@@ -82,6 +84,7 @@ public class ConversationOrchestrator {
         this.idGenerator = idGenerator;
         this.eventPublisher = eventPublisher;
         this.properties = properties;
+        this.silenceScheduler = silenceScheduler;
     }
 
     /**
@@ -309,7 +312,7 @@ public class ConversationOrchestrator {
         publishAiState(sessionId, AiState.SPEAKING, openingTurnId);
         publishAiText(sessionId, TurnKind.OPENING, openingText, buildOpeningZh(session.getJobTitle(), slots.size()),
                 openingTurnId);
-        speak(sessionId, runtime, openingTurnId, openingText,
+        speak(sessionId, runtime, openingTurnId, openingText, SessionRuntime.PromptKind.OPENING,
                 () -> askCurrentQuestion(sessionId, false));
     }
 
@@ -327,25 +330,100 @@ public class ConversationOrchestrator {
         if (publishSpeaking) {
             publishAiState(sessionId, AiState.SPEAKING, turnId);
         }
+        // 开场期间的话不属于第一题。念题前丢掉，避免问候被当成回答。
+        runtime.discardAnswer();
+        runtime.clearPendingUserTurnId();
+        runtime.markQuestionAsked();
         publishQuestion(sessionId, runtime, slot, TurnKind.QUESTION, slot.question(),
                 displayZh(slot.questionZh()), runtime.getFollowUpCount(), turnId);
-        speak(sessionId, runtime, turnId, slot.question(), () -> finishAiTurn(sessionId, runtime, turnId));
+        speak(sessionId, runtime, turnId, slot.question(), SessionRuntime.PromptKind.QUESTION,
+                () -> finishAiTurn(sessionId, runtime, turnId));
     }
 
-    private void handleFinalTranscript(String sessionId, String text, TranscriptSource source) {
+    private void acceptTranscript(String sessionId, String text, TranscriptSource source, boolean endpoint) {
         if (text == null || text.isBlank()) {
             return;
         }
-        SessionRuntime runtime = runtimeRegistry.getOrCreate(sessionId);
-        if (!runtime.isStarted() || runtime.isClosingStarted()) {
+        SessionRuntime runtime = runtimeRegistry.get(sessionId);
+        if (runtime == null || !runtime.isStarted() || runtime.isClosingStarted()) {
             return;
         }
+        SessionRuntime.HoldPhase phase = runtime.holdPhase();
+        if (phase != SessionRuntime.HoldPhase.PROMPTING && phase != SessionRuntime.HoldPhase.COLLECTING) {
+            return;
+        }
+        runtime.getOrCreatePendingUserTurnId(idGenerator::turnId);
+        int generation;
+        if (endpoint) {
+            if (source != null) {
+                runtime.noteAnswerSource(source);
+            }
+            generation = runtime.noteFinal(text);
+        } else {
+            generation = runtime.notePartial(text);
+            String turnId = runtime.getPendingUserTurnId();
+            eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_USER_TRANSCRIPT, sessionId, turnId,
+                    runtime.currentRoundNo() + 1,
+                    new EventPayloads.UserTranscript(text, false, null, null)));
+        }
+        scheduleCommit(sessionId, generation);
+    }
+
+    private void scheduleCommit(String sessionId, int generation) {
+        long delayMs = properties.answer().silenceMs();
+        SessionRuntime runtime = runtimeRegistry.get(sessionId);
+        if (runtime == null || !runtime.armSilence(generation)) {
+            return;
+        }
+        silenceScheduler.schedule(sessionId, generation, delayMs, () -> executorRegistry.submit(sessionId, () -> {
+            SessionRuntime current = runtimeRegistry.get(sessionId);
+            if (current != null) {
+                current.disarmSilence(generation);
+            }
+            commitAnswer(sessionId, generation);
+        }));
+    }
+
+    private void commitAnswer(String sessionId, int generation) {
+        SessionRuntime runtime = runtimeRegistry.get(sessionId);
+        if (runtime == null || runtime.isClosingStarted()) {
+            return;
+        }
+        if (!runtime.isCurrentGeneration(generation)) {
+            return;
+        }
+        if (runtime.holdPhase() != SessionRuntime.HoldPhase.COLLECTING) {
+            runtime.markSilenceElapsed(generation);
+            return;
+        }
+        if (!runtime.claimGeneration(generation)) {
+            return;
+        }
+        Runnable deferred = runtime.takeDeferredOpening();
+        if (deferred != null && !runtime.hasAskedQuestion()) {
+            runtime.discardAnswer();
+            runtime.clearPendingUserTurnId();
+            deferred.run();
+            return;
+        }
+        String text = runtime.takeAnswer();
+        if (text == null || text.isBlank()) {
+            if (deferred != null) {
+                deferred.run();
+            }
+            return;
+        }
+        classifyCommitted(sessionId, runtime, text);
+    }
+
+    private void classifyCommitted(String sessionId, SessionRuntime runtime, String text) {
         String turnId = runtime.getPendingUserTurnId();
         if (turnId == null) {
             turnId = idGenerator.turnId();
         } else {
             runtime.clearPendingUserTurnId();
         }
+        TranscriptSource source = runtime.takeAnswerSource();
         TranscriptSource effectiveSource = source == null
                 ? (runtime.getEffectiveMode() == SpeechMode.B2
                         ? TranscriptSource.B2_REALTIME_MODEL : TranscriptSource.B1_ASR)
@@ -360,7 +438,10 @@ public class ConversationOrchestrator {
         switch (outcome.kind()) {
             case CLARIFICATION, FOLLOW_UP, NEXT_QUESTION -> speakOutcome(sessionId, outcome);
             case ENDING -> requestEnding(sessionId);
-            case ERROR -> publishAiState(sessionId, AiState.LISTENING, turnId);
+            case ERROR -> {
+                publishAiState(sessionId, AiState.LISTENING, turnId);
+                runtime.beginCollecting();
+            }
             case IGNORED -> {
                 // replay or inactive session: no side effect
             }
@@ -375,31 +456,41 @@ public class ConversationOrchestrator {
         if (runtime == null || runtime.isClosingStarted()) {
             return;
         }
+        if (runtime.hasUncommittedAnswer()) {
+            return;
+        }
         String text = outcome.promptText();
         if (text == null || text.isBlank()) {
             publishAiState(sessionId, AiState.LISTENING, null);
+            runtime.beginCollecting();
             return;
         }
         String referenceZh = displayZh(outcome.referenceZh());
         String turnId = idGenerator.turnId();
         publishAiState(sessionId, AiState.SPEAKING, turnId);
+        SessionRuntime.PromptKind kind;
         switch (outcome.kind()) {
-            case CLARIFICATION -> publishAiText(sessionId, TurnKind.CLARIFICATION, text, referenceZh, turnId);
+            case CLARIFICATION -> {
+                kind = SessionRuntime.PromptKind.CLARIFICATION;
+                publishAiText(sessionId, TurnKind.CLARIFICATION, text, referenceZh, turnId);
+            }
             case FOLLOW_UP -> {
+                kind = SessionRuntime.PromptKind.FOLLOW_UP;
                 runtime.setCurrentQuestionText(text);
                 publishQuestion(sessionId, runtime,
                         slotFor(runtime, outcome), TurnKind.FOLLOW_UP, text, referenceZh, outcome.followUpCount(), turnId);
             }
             case NEXT_QUESTION -> {
+                kind = SessionRuntime.PromptKind.QUESTION;
                 runtime.setCurrentQuestionText(text);
                 publishQuestion(sessionId, runtime,
                         slotFor(runtime, outcome), TurnKind.QUESTION, text, referenceZh, outcome.followUpCount(), turnId);
             }
             default -> {
-                // not reachable
+                return;
             }
         }
-        speak(sessionId, runtime, turnId, text, () -> finishAiTurn(sessionId, runtime, turnId));
+        speak(sessionId, runtime, turnId, text, kind, () -> finishAiTurn(sessionId, runtime, turnId));
     }
 
     private void requestEnding(String sessionId) {
@@ -423,7 +514,8 @@ public class ConversationOrchestrator {
                 + "Your feedback report is being generated.";
         publishAiText(sessionId, TurnKind.CLOSING, closingText,
                 "面试到此结束。谢谢你的时间。反馈报告正在生成。", turnId);
-        speak(sessionId, runtime, turnId, closingText, () -> finalizeClosing(sessionId, runtime));
+        speak(sessionId, runtime, turnId, closingText, SessionRuntime.PromptKind.CLOSING,
+                () -> finalizeClosing(sessionId, runtime));
     }
 
     private void finalizeClosing(String sessionId, SessionRuntime runtime) {
@@ -440,7 +532,13 @@ public class ConversationOrchestrator {
         }
     }
 
-    private void speak(String sessionId, SessionRuntime runtime, String turnId, String text, Runnable after) {
+    private void speak(String sessionId, SessionRuntime runtime, String turnId, String text,
+                       SessionRuntime.PromptKind kind, Runnable after) {
+        if (kind != SessionRuntime.PromptKind.OPENING && kind != SessionRuntime.PromptKind.CLOSING
+                && runtime.hasUncommittedAnswer()) {
+            return;
+        }
+        runtime.beginPrompting(kind);
         runtime.setCurrentSpeechTurnId(turnId);
         runtime.setCurrentSpeechText(text);
         SpeechChannel channel = runtime.getSpeechChannel();
@@ -483,6 +581,7 @@ public class ConversationOrchestrator {
                 new EventPayloads.TurnEnd(turnId, ServerEvent.NEXT_ACTION_WAIT_USER)));
         eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_AI_STATE, sessionId, turnId, roundNo,
                 new EventPayloads.AiState(AiState.LISTENING.name(), turnId)));
+        enterCollecting(sessionId, runtime);
     }
 
     private void publishQuestion(String sessionId, SessionRuntime runtime, PlanSlotView slot,
@@ -637,16 +736,22 @@ public class ConversationOrchestrator {
 
         @Override
         public void onPartialTranscript(String text) {
-            handlePartialTranscript(sessionId, text);
+            executorRegistry.submit(sessionId, () -> {
+                try {
+                    acceptTranscript(sessionId, text, null, false);
+                } catch (RuntimeException ex) {
+                    log.error("Partial transcript buffering failed. sessionId={}", sessionId, ex);
+                }
+            });
         }
 
         @Override
         public void onFinalTranscript(String text, TranscriptSource source) {
             executorRegistry.submit(sessionId, () -> {
                 try {
-                    handleFinalTranscript(sessionId, text, source);
+                    acceptTranscript(sessionId, text, source, true);
                 } catch (RuntimeException ex) {
-                    log.error("Final transcript processing failed. sessionId={}", sessionId, ex);
+                    log.error("Final transcript buffering failed. sessionId={}", sessionId, ex);
                 }
             });
         }
@@ -677,7 +782,14 @@ public class ConversationOrchestrator {
 
         @Override
         public void onTtsEnd(String turnId, boolean cancelled) {
-            handleTtsEnd(sessionId, turnId, cancelled);
+            SessionRuntime runtime = runtimeRegistry.get(sessionId);
+            int lastSeq = runtime == null ? -1 : runtime.lastTtsSeq(turnId);
+            eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_TTS_END, sessionId, turnId,
+                    currentRoundNo(sessionId), new EventPayloads.TtsEnd(turnId, lastSeq, cancelled)));
+            if (runtime == null) {
+                return;
+            }
+            executorRegistry.submit(sessionId, () -> applyTtsEnd(sessionId, turnId, cancelled));
         }
 
         @Override
@@ -718,25 +830,8 @@ public class ConversationOrchestrator {
         }
     }
 
-    private void handlePartialTranscript(String sessionId, String text) {
-        if (text == null || text.isBlank()) {
-            return;
-        }
+    private void applyTtsEnd(String sessionId, String turnId, boolean cancelled) {
         SessionRuntime runtime = runtimeRegistry.get(sessionId);
-        if (runtime == null || !runtime.isStarted() || runtime.isClosingStarted()) {
-            return;
-        }
-        String turnId = runtime.getOrCreatePendingUserTurnId(idGenerator::turnId);
-        eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_USER_TRANSCRIPT, sessionId, turnId,
-                runtime.currentRoundNo() + 1,
-                new EventPayloads.UserTranscript(text, false, null, null)));
-    }
-
-    private void handleTtsEnd(String sessionId, String turnId, boolean cancelled) {
-        SessionRuntime runtime = runtimeRegistry.get(sessionId);
-        int lastSeq = runtime == null ? -1 : runtime.lastTtsSeq(turnId);
-        eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_TTS_END, sessionId, turnId,
-                currentRoundNo(sessionId), new EventPayloads.TtsEnd(turnId, lastSeq, cancelled)));
         if (runtime == null) {
             return;
         }
@@ -744,18 +839,49 @@ public class ConversationOrchestrator {
             runtime.setCurrentSpeechTurnId(null);
         }
         Runnable pending = runtime.takePendingSpeech(turnId);
-        if (pending != null) {
-            // 被打断时仍推进既定的后续动作（下一题、收尾等），避免会话停滞。
-            runAfter(sessionId, pending);
+        if (!cancelled) {
+            if (pending != null) {
+                runAfter(sessionId, pending);
+            }
             return;
         }
-        if (cancelled) {
-            eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_TURN_END, sessionId, turnId,
-                    runtime.currentRoundNo(),
-                    new EventPayloads.TurnEnd(turnId, ServerEvent.NEXT_ACTION_WAIT_USER)));
-            eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_AI_STATE, sessionId, turnId,
-                    runtime.currentRoundNo(), new EventPayloads.AiState(AiState.LISTENING.name(), turnId)));
+        SessionRuntime.PromptKind kind = runtime.promptKind();
+        if (kind == SessionRuntime.PromptKind.CLOSING) {
+            if (pending != null) {
+                runAfter(sessionId, pending);
+            }
+            return;
         }
+        if (kind == SessionRuntime.PromptKind.OPENING && pending != null) {
+            runtime.deferOpening(pending);
+        }
+        listenAndCollect(sessionId, runtime, turnId);
+    }
+
+    private void listenAndCollect(String sessionId, SessionRuntime runtime, String turnId) {
+        int roundNo = runtime.currentRoundNo();
+        eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_TURN_END, sessionId, turnId, roundNo,
+                new EventPayloads.TurnEnd(turnId, ServerEvent.NEXT_ACTION_WAIT_USER)));
+        eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_AI_STATE, sessionId, turnId, roundNo,
+                new EventPayloads.AiState(AiState.LISTENING.name(), turnId)));
+        enterCollecting(sessionId, runtime);
+    }
+
+    private void enterCollecting(String sessionId, SessionRuntime runtime) {
+        runtime.beginCollecting();
+        if (!runtime.hasUncommittedAnswer() && !runtime.hasDeferredOpening()) {
+            return;
+        }
+        int generation = runtime.silenceGeneration();
+        if (generation == 0) {
+            generation = runtime.bumpSilenceGeneration();
+        }
+        if (runtime.silenceElapsed() && runtime.isCurrentGeneration(generation)) {
+            int ready = generation;
+            runAfter(sessionId, () -> commitAnswer(sessionId, ready));
+            return;
+        }
+        scheduleCommit(sessionId, generation);
     }
 
     private void handleSpeechError(String sessionId, SpeechError error) {

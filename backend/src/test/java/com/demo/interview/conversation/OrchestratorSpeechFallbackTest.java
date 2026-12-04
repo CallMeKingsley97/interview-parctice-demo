@@ -69,7 +69,9 @@ class OrchestratorSpeechFallbackTest {
                 speechChannelFactory,
                 Mockito.mock(IdGenerator.class),
                 Mockito.mock(ApplicationEventPublisher.class),
-                props);
+                props,
+                (sessionId, generation, delayMs, task) -> {
+                });
     }
 
     private void startSession(String sessionId, SpeechMode requested, SpeechMode effective, String reason) {

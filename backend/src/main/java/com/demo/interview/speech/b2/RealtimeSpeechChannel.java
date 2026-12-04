@@ -96,6 +96,10 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     }
 
     private void sendSessionUpdate() {
+        if (client.usesGlm()) {
+            sendGlmSessionUpdate();
+            return;
+        }
         Map<String, Object> session = Map.of(
                 "type", "realtime",
                 "instructions", RealtimeInstructions.build(context),
@@ -105,6 +109,28 @@ public class RealtimeSpeechChannel implements SpeechChannel {
                         "type", "server_vad",
                         "silence_duration_ms", (int) properties.answer().silenceMs()),
                 "input_audio_transcription", Map.of("model", TRANSCRIPTION_MODEL));
+        client.send(Map.of("type", RealtimeProtocol.SESSION_UPDATE, "session", session));
+    }
+
+    /**
+     * 智谱 GLM 的会话字段。Azure / OpenAI 仍走 {@link #sendSessionUpdate()} 的原分支。
+     */
+    private void sendGlmSessionUpdate() {
+        Map<String, Object> session = Map.of(
+                "model", client.glmModel(),
+                "modalities", List.of("text", "audio"),
+                "instructions", RealtimeInstructions.build(context),
+                "voice", "tongtong",
+                "input_audio_format", "pcm16",
+                "output_audio_format", "pcm",
+                "turn_detection", Map.of(
+                        "type", "server_vad",
+                        "create_response", false,
+                        "interrupt_response", true,
+                        "silence_duration_ms", (int) properties.answer().silenceMs()),
+                "beta_fields", Map.of(
+                        "chat_mode", "audio",
+                        "greeting_config", Map.of("enable", false)));
         client.send(Map.of("type", RealtimeProtocol.SESSION_UPDATE, "session", session));
     }
 

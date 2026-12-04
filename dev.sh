@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# 本地同时启动 Agent :8000、后端 :8080、前端 :5173。
-# Ctrl+C 会停掉本次拉起的三个进程。已有 .env 时优先使用其中的变量。
+# 本地同时启动 Agent :8000、后端 :8080、前端 :5173。已有 .env 时优先使用其中的变量。
+#
+#   ./dev.sh start      启动并占住当前终端，Ctrl+C 停止
+#   ./dev.sh stop       停止这三个服务并释放端口
+#   ./dev.sh restart    先停止再启动
+#   ./dev.sh status     查看三个端口是否在监听
+#   ./dev.sh            等同于 start
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -121,6 +126,53 @@ port_busy() {
   lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
 }
 
+port_pids() {
+  lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null || true
+}
+
+usage() {
+  cat <<EOF
+用法：
+  $0 start      启动 Agent、后端、前端，并占住当前终端
+  $0 stop       停止这三个服务并释放端口
+  $0 restart    先停止再启动
+  $0 status     查看三个端口是否在监听
+  $0            等同于 start
+
+启动后按 Ctrl+C 停止。也可以另开一个终端执行 $0 stop。
+EOF
+}
+
+show_status() {
+  local name port state
+  for spec in "Agent:${AGENT_PORT}" "后端:${SERVER_PORT}" "前端:${WEB_PORT}"; do
+    name="${spec%%:*}"
+    port="${spec##*:}"
+    if port_busy "$port"; then
+      state="运行中"
+    else
+      state="未启动"
+    fi
+    echo "$name  :$port  $state"
+  done
+}
+
+stop_pid() {
+  local pid="$1"
+  local pgid self_pgid
+  [[ -z "${pid:-}" ]] && return 0
+  if ! kill -0 "$pid" >/dev/null 2>&1; then
+    return 0
+  fi
+  pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)"
+  self_pgid="$(ps -o pgid= -p "$$" 2>/dev/null | tr -d '[:space:]' || true)"
+  if [[ -n "$pgid" && "$pgid" != "0" && "$pgid" != "1" && "$pgid" != "$self_pgid" ]]; then
+    kill -TERM -"$pgid" >/dev/null 2>&1 || kill -TERM "$pid" >/dev/null 2>&1 || true
+  else
+    kill -TERM "$pid" >/dev/null 2>&1 || true
+  fi
+}
+
 require_free_port() {
   if port_busy "$1"; then
     echo "端口 $1 已被占用。先执行 $0 stop，或停掉占用该端口的进程。" >&2
@@ -134,17 +186,44 @@ stop_all() {
     return
   fi
   stopping=1
+  local pid listener port found=0
   if [[ -f "$PID_FILE" ]]; then
-    local pid
     while read -r pid; do
       [[ -z "$pid" ]] && continue
-      if kill -0 "$pid" >/dev/null 2>&1; then
-        kill -TERM -"$pid" >/dev/null 2>&1 || kill -TERM "$pid" >/dev/null 2>&1 || true
-      fi
+      found=1
+      stop_pid "$pid"
     done < "$PID_FILE"
     rm -f "$PID_FILE"
   fi
-  echo "已停止本次启动的进程。"
+  for port in "$AGENT_PORT" "$SERVER_PORT" "$WEB_PORT"; do
+    for listener in $(port_pids "$port"); do
+      found=1
+      stop_pid "$listener"
+    done
+  done
+  local i busy
+  for ((i = 1; i <= 10; i++)); do
+    busy=0
+    for port in "$AGENT_PORT" "$SERVER_PORT" "$WEB_PORT"; do
+      if port_busy "$port"; then
+        busy=1
+      fi
+    done
+    if [[ "$busy" == 0 ]]; then
+      break
+    fi
+    sleep 0.5
+  done
+  for port in "$AGENT_PORT" "$SERVER_PORT" "$WEB_PORT"; do
+    for listener in $(port_pids "$port"); do
+      kill -KILL "$listener" >/dev/null 2>&1 || true
+    done
+  done
+  if [[ "$found" == 1 ]]; then
+    echo "已停止 Agent :${AGENT_PORT}、后端 :${SERVER_PORT}、前端 :${WEB_PORT}。"
+  else
+    echo "没有正在运行的 Agent、后端或前端。"
+  fi
 }
 
 start_bg() {
@@ -174,9 +253,30 @@ wait_http() {
   return 1
 }
 
-if [[ "${1:-}" == "stop" ]]; then
+command="${1:-start}"
+case "$command" in
+  start|restart) ;;
+  stop)
+    stop_all
+    exit 0
+    ;;
+  status)
+    show_status
+    exit 0
+    ;;
+  help|-h|--help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac
+
+if [[ "$command" == "restart" ]]; then
   stop_all
-  exit 0
+  stopping=0
 fi
 
 cd "$ROOT"
@@ -237,10 +337,10 @@ echo "已启动："
 echo "  前端  http://127.0.0.1:${WEB_PORT}"
 echo "  后端  http://127.0.0.1:${SERVER_PORT}/actuator/health"
 echo "  Agent http://127.0.0.1:${AGENT_PORT}/healthz"
-echo "按 Ctrl+C 停止。日志在 data/logs/。"
+echo "按 Ctrl+C 停止，或另开终端执行 $0 stop。日志在 data/logs/。"
 echo
 
-while true; do
+while [[ -f "$PID_FILE" ]]; do
   pid=""
   while read -r pid; do
     if [[ -n "$pid" ]] && ! kill -0 "$pid" >/dev/null 2>&1; then

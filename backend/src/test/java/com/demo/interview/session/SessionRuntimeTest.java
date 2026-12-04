@@ -123,6 +123,52 @@ class SessionRuntimeTest {
     }
 
     @Test
+    void questionHoldJoinsFinalsAndDropsStaleGeneration() {
+        SessionRuntime runtime = new SessionRuntime("ses_1");
+        assertThat(runtime.holdPhase()).isEqualTo(SessionRuntime.HoldPhase.IDLE);
+
+        runtime.beginPrompting(SessionRuntime.PromptKind.QUESTION);
+        assertThat(runtime.holdPhase()).isEqualTo(SessionRuntime.HoldPhase.PROMPTING);
+        assertThat(runtime.promptKind()).isEqualTo(SessionRuntime.PromptKind.QUESTION);
+
+        runtime.beginCollecting();
+        assertThat(runtime.holdPhase()).isEqualTo(SessionRuntime.HoldPhase.COLLECTING);
+
+        int first = runtime.noteFinal("I led the migration");
+        runtime.notePartial("and we");
+        int second = runtime.noteFinal("and we shipped it");
+        assertThat(runtime.claimGeneration(first)).isFalse();
+        assertThat(runtime.hasUncommittedAnswer()).isTrue();
+        assertThat(runtime.claimGeneration(second)).isTrue();
+        assertThat(runtime.takeAnswer()).isEqualTo("I led the migration and we shipped it");
+        assertThat(runtime.hasUncommittedAnswer()).isFalse();
+        assertThat(runtime.claimGeneration(second)).isFalse();
+    }
+
+    @Test
+    void partialIsReplacedByItsFinal() {
+        SessionRuntime runtime = new SessionRuntime("ses_1");
+        runtime.notePartial("I led");
+        runtime.noteFinal("I led the migration");
+        assertThat(runtime.claimGeneration(runtime.silenceGeneration())).isTrue();
+        assertThat(runtime.takeAnswer()).isEqualTo("I led the migration");
+    }
+
+    @Test
+    void deferredOpeningIsTakenOnce() {
+        SessionRuntime runtime = new SessionRuntime("ses_1");
+        AtomicInteger ran = new AtomicInteger();
+        runtime.deferOpening(ran::incrementAndGet);
+        assertThat(runtime.hasDeferredOpening()).isTrue();
+        Runnable action = runtime.takeDeferredOpening();
+        assertThat(action).isNotNull();
+        action.run();
+        assertThat(ran.get()).isEqualTo(1);
+        assertThat(runtime.takeDeferredOpening()).isNull();
+        assertThat(runtime.hasDeferredOpening()).isFalse();
+    }
+
+    @Test
     void speechModeFieldsRoundTrip() {
         SessionRuntime runtime = new SessionRuntime("ses_1");
         runtime.setRequestedMode(SpeechMode.B2);

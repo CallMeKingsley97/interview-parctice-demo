@@ -49,9 +49,15 @@ public class AzureRealtimeWebSocketClient {
         }
         URI uri = buildUri(realtime);
         // thenApply 保证调用方 future.get() 成功返回时 webSocket 一定已赋值。
-        return httpClient.newWebSocketBuilder()
-                .header("api-key", realtime.apiKey())
-                .connectTimeout(CONNECT_TIMEOUT)
+        // Azure / OpenAI 继续用 api-key；智谱 GLM 只接受 Authorization: Bearer。
+        WebSocket.Builder builder = httpClient.newWebSocketBuilder()
+                .connectTimeout(CONNECT_TIMEOUT);
+        if (isGlmHost(realtime.endpoint())) {
+            builder.header("Authorization", "Bearer " + realtime.apiKey());
+        } else {
+            builder.header("api-key", realtime.apiKey());
+        }
+        return builder
                 .buildAsync(uri, listener)
                 .thenApply(socket -> {
                     this.webSocket = socket;
@@ -98,6 +104,31 @@ public class AzureRealtimeWebSocketClient {
         return webSocket != null && !webSocket.isOutputClosed();
     }
 
+    /**
+     * 当前配置的 Realtime 地址是否指向智谱 GLM。
+     *
+     * @return 主机为 bigmodel.cn 时返回 true
+     */
+    public boolean usesGlm() {
+        InterviewProperties.Azure azure = properties.azure();
+        InterviewProperties.Azure.Realtime realtime = azure == null ? null : azure.realtime();
+        return realtime != null && isGlmHost(realtime.endpoint());
+    }
+
+    /**
+     * GLM 的模型名放在 deployment 配置里，随 session.update 发送，不进 URL。
+     *
+     * @return 模型名，未配置时用 glm-realtime-flash
+     */
+    public String glmModel() {
+        InterviewProperties.Azure azure = properties.azure();
+        InterviewProperties.Azure.Realtime realtime = azure == null ? null : azure.realtime();
+        if (realtime == null || isBlank(realtime.deployment())) {
+            return "glm-realtime-flash";
+        }
+        return realtime.deployment();
+    }
+
     private URI buildUri(InterviewProperties.Azure.Realtime realtime) {
         String endpoint = realtime.endpoint();
         if (endpoint.startsWith("https://")) {
@@ -120,7 +151,10 @@ public class AzureRealtimeWebSocketClient {
             builder.append(separator).append("api-version=").append(realtime.apiVersion());
             separator = '&';
         }
-        if (!containsQueryParam(builder.toString(), "deployment") && !isBlank(realtime.deployment())) {
+        // GLM 把模型名放在 session.update，URL 上再带 deployment 会被拒绝。
+        if (!isGlmHost(realtime.endpoint())
+                && !containsQueryParam(builder.toString(), "deployment")
+                && !isBlank(realtime.deployment())) {
             builder.append(separator).append("deployment=").append(realtime.deployment());
         }
         try {
@@ -155,6 +189,24 @@ public class AzureRealtimeWebSocketClient {
     private SpeechChannelException unavailable(String message) {
         return new SpeechChannelException(new SpeechError(
                 SpeechError.SPEECH_CHANNEL_UNAVAILABLE, message, true, true));
+    }
+
+    private static boolean isGlmHost(String endpoint) {
+        if (endpoint == null || endpoint.isBlank()) {
+            return false;
+        }
+        String http = endpoint;
+        if (http.startsWith("wss://")) {
+            http = "https://" + http.substring("wss://".length());
+        } else if (http.startsWith("ws://")) {
+            http = "http://" + http.substring("ws://".length());
+        }
+        try {
+            String host = URI.create(http).getHost();
+            return host != null && (host.equals("bigmodel.cn") || host.endsWith(".bigmodel.cn"));
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private static boolean isBlank(String value) {
