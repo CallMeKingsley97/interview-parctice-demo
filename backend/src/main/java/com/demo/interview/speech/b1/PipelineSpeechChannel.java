@@ -145,9 +145,20 @@ public class PipelineSpeechChannel implements SpeechChannel {
             }
             emitEnd(turnId, false);
         } catch (SpeechChannelException ex) {
+            // A cancelled turn makes SpeakText return Canceled; that is expected
+            // (BARGE_IN), not a synthesis failure. Stay silent like the normal
+            // cancel path above so the client does not show an error banner.
+            if (cancelledTurns.contains(turnId) || endedTurns.contains(turnId)) {
+                emitEnd(turnId, true);
+                return;
+            }
             notifyError(ex.error());
             emitEnd(turnId, false);
         } catch (Exception ex) {
+            if (cancelledTurns.contains(turnId) || endedTurns.contains(turnId)) {
+                emitEnd(turnId, true);
+                return;
+            }
             notifyError(new SpeechError(SpeechError.SPEECH_SYNTHESIS_FAILED,
                     "Speech synthesis failed: " + ex.getMessage(), false, true));
             emitEnd(turnId, false);
