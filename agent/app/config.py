@@ -1,14 +1,23 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Next to the agent project, independent of the process working directory.
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
 
 class Settings(BaseSettings):
     """Model transport settings. Business limits stay in the Java backend."""
 
-    model_config = SettingsConfigDict(env_prefix="AGENT_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="AGENT_",
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: SecretStr = SecretStr("")
