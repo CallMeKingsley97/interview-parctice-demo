@@ -29,3 +29,6 @@ artifacts/
 !frontend/
 !frontend/**
 
+# Maven wrapper is script-only; never commit a wrapper jar.
+backend/.mvn/wrapper/maven-wrapper.jar
+

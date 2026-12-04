@@ -1,0 +1,116 @@
+server:
+  port: ${SERVER_PORT:8080}
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    max-connections: 8192
+    accept-count: 100
+    connection-timeout: 5s
+    max-http-form-post-size: 7MB
+    max-swallow-size: 7MB
+  servlet:
+    context-parameters:
+      # Tomcat WebSocket container buffer limits (events text / audio binary).
+      org.apache.tomcat.websocket.textBufferSize: "65536"
+      org.apache.tomcat.websocket.binaryBufferSize: "8192"
+
+spring:
+  application:
+    name: interview-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/interview}
+    username: ${DB_USER:}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: interview-hikari
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 3000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: never
+
+interview:
+  public-base-url: ${PUBLIC_BASE_URL:}
+  plan:
+    question-count: 4
+    timeout-ms: 3000
+    max-retries: 3
+    pool-core: 4
+    pool-max: 8
+    pool-queue: 32
+  answer:
+    silence-ms: 5000
+  document:
+    max-bytes: 5242880
+    max-chars: 20000
+  speech:
+    default-mode: B1
+    allow-client-override: true
+    b2-enabled: true
+    tts-pool-core: 8
+    tts-pool-max: 16
+    tts-pool-queue: 128
+  report:
+    max-grounding-retries: 1
+    pool-core: 4
+    pool-max: 8
+    pool-queue: 32
+  session:
+    duration-ms: 900000
+  camera:
+    snapshot-minutes: 5,10,15
+    max-snapshot-bytes: 2097152
+  ticket:
+    ttl-seconds: 300
+  capacity:
+    max-active-sessions: 128
+    audio-frames-per-second: 25
+    audio-burst: 50
+  conversation:
+    pool-core: 32
+    pool-max: 64
+    pool-queue: 256
+    per-session-queue: 16
+  ws:
+    event-outbox: 256
+    audio-outbox: 256
+    event-idle-ms: 90000
+    audio-idle-ms: 60000
+  agent:
+    base-url: ${AGENT_BASE_URL:http://localhost:8000}
+    connect-timeout-ms: 500
+    dialogue-read-timeout-ms: 3000
+    summary-read-timeout-ms: 8000
+    report-read-timeout-ms: 15000
+    dialogue-max-retries: 1
+    max-concurrent-calls: 64
+    internal-token: ${AGENT_INTERNAL_TOKEN:}
+  azure:
+    speech:
+      key: ${AZURE_SPEECH_KEY:}
+      region: ${AZURE_SPEECH_REGION:}
+    realtime:
+      endpoint: ${AZURE_REALTIME_ENDPOINT:}
+      api-key: ${AZURE_REALTIME_API_KEY:}
+      deployment: ${AZURE_REALTIME_DEPLOYMENT:}
+      api-version: ${AZURE_REALTIME_API_VERSION:}
