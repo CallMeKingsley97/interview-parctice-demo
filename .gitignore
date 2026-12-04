@@ -36,3 +36,6 @@ frontend/dist/
 # Maven wrapper is script-only; never commit a wrapper jar.
 backend/.mvn/wrapper/maven-wrapper.jar
 
+# 本地覆盖配置：可能含真实地址与凭据，只提交 application-local.yml.example
+backend/src/main/resources/application-local.yml
+
