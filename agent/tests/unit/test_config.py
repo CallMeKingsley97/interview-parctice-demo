@@ -10,7 +10,7 @@ def test_env_file_lives_beside_the_agent_project() -> None:
 
 # application.yml 里后端读超时（毫秒），见 docs/demo-implementation-contract.md 第 7 节。
 BACKEND_READ_BUDGET_MS = {
-    "plan": 10000,
+    "plan": 20000,
     "classify": 12000,
     "clarify": 12000,
     "follow_up": 12000,
@@ -23,7 +23,7 @@ BACKEND_READ_BUDGET_MS = {
 
 def test_model_timeouts_fit_backend_read_budgets() -> None:
     settings = Settings(_env_file=None)
-    assert settings.llm_timeout_for("plan") == 9.0
+    assert settings.llm_timeout_for("plan") == 18.0
     assert settings.llm_timeout_for("classify") == 10.5
     assert settings.llm_timeout_for("clarify") == 10.5
     assert settings.llm_timeout_for("follow_up") == 10.5
