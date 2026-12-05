@@ -30,7 +30,7 @@ spring:
       idle-timeout: 600000
       max-lifetime: 1800000
   flyway:
-    enabled: true
+    enabled: ${FLYWAY_ENABLED:true}
     locations: classpath:db/migration
   jackson:
     deserialization:
@@ -55,7 +55,7 @@ interview:
     min-questions: 6
     question-seconds: 90
     min-question-seconds: 40
-    timeout-ms: 20000
+    timeout-ms: 32000
     max-retries: 3
     pool-core: 4
     pool-max: 8
@@ -66,7 +66,7 @@ interview:
     max-bytes: 5242880
     max-chars: 20000
   speech:
-    default-mode: B1
+    default-mode: ${SPEECH_DEFAULT_MODE:B1}
     allow-client-override: true
     b2-enabled: true
     tts-pool-core: 8
@@ -80,6 +80,7 @@ interview:
   session:
     duration-ms: 900000
     wrap-up-ms: 90000
+    created-absent-ms: 5000
   camera:
     snapshot-minutes: 5,10,15
     max-snapshot-bytes: 2097152
@@ -87,7 +88,7 @@ interview:
     ttl-seconds: 300
   capacity:
     max-active-sessions: 128
-    audio-frames-per-second: 25
+    audio-frames-per-second: 50
     audio-burst: 50
   conversation:
     pool-core: 32
@@ -117,3 +118,8 @@ interview:
       api-key: ${AZURE_REALTIME_API_KEY:}
       deployment: ${AZURE_REALTIME_DEPLOYMENT:}
       api-version: ${AZURE_REALTIME_API_VERSION:}
+    realtime-remote:
+      endpoint: ${B2_REMOTE_ENDPOINT:}
+      api-key: ${B2_REMOTE_API_KEY:}
+      deployment: ${B2_REMOTE_DEPLOYMENT:}
+      api-version: ${B2_REMOTE_API_VERSION:}

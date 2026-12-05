@@ -20,8 +20,19 @@ class SpeechModeResolverTest {
 
     private static SpeechModeResolver resolver(SpeechMode defaultMode, boolean allowOverride,
                                                boolean b2Enabled) {
+        return resolver(defaultMode, allowOverride, b2Enabled, true);
+    }
+
+    private static SpeechModeResolver resolver(SpeechMode defaultMode, boolean allowOverride,
+                                               boolean b2Enabled, boolean speechConfigured) {
         InterviewProperties props = TestProperties.withSpeech(TestProperties.defaults(),
                 new InterviewProperties.Speech(defaultMode, allowOverride, b2Enabled, 8, 16, 128));
+        if (speechConfigured) {
+            props = TestProperties.withAzure(props, new InterviewProperties.Azure(
+                    new InterviewProperties.Azure.Speech("test-key", "westus"),
+                    props.azure().realtime(),
+                    props.azure().realtimeRemote()));
+        }
         return new SpeechModeResolver(props);
     }
 
@@ -68,6 +79,38 @@ class SpeechModeResolverTest {
         SpeechModeResolver.Resolved resolved = resolver(SpeechMode.B1, true, false).resolve("B1");
         assertThat(resolved.effective()).isEqualTo(SpeechMode.B1);
         assertThat(resolved.reason()).isEqualTo("requested");
+    }
+
+    @Test
+    void unconfiguredB1UsesB2WhenB2Enabled() {
+        SpeechModeResolver.Resolved resolved = resolver(SpeechMode.B1, true, true, false).resolve("B1");
+        assertThat(resolved.requested()).isEqualTo(SpeechMode.B1);
+        assertThat(resolved.effective()).isEqualTo(SpeechMode.B2);
+        assertThat(resolved.reason()).isEqualTo("server_default");
+    }
+
+    @Test
+    void unconfiguredBlankDefaultUsesB2() {
+        SpeechModeResolver.Resolved resolved = resolver(SpeechMode.B1, true, true, false).resolve(null);
+        assertThat(resolved.requested()).isEqualTo(SpeechMode.B1);
+        assertThat(resolved.effective()).isEqualTo(SpeechMode.B2);
+        assertThat(resolved.reason()).isEqualTo("server_default");
+    }
+
+    @Test
+    void unconfiguredB1StaysB1WhenB2Disabled() {
+        SpeechModeResolver.Resolved resolved = resolver(SpeechMode.B1, true, false, false).resolve("B1");
+        assertThat(resolved.effective()).isEqualTo(SpeechMode.B1);
+        assertThat(resolved.reason()).isEqualTo("requested");
+    }
+
+    @Test
+    void pageDefaultFollowsEffectiveMode() {
+        assertThat(resolver(SpeechMode.B2, true, true, false).pageDefault()).isEqualTo(SpeechMode.B2);
+        assertThat(resolver(SpeechMode.B1, true, true, true).pageDefault()).isEqualTo(SpeechMode.B1);
+        assertThat(resolver(SpeechMode.B1, true, true, false).pageDefault()).isEqualTo(SpeechMode.B2);
+        assertThat(resolver(SpeechMode.B1, true, true, true).b1Available()).isTrue();
+        assertThat(resolver(SpeechMode.B1, true, true, false).b1Available()).isFalse();
     }
 
     @ParameterizedTest

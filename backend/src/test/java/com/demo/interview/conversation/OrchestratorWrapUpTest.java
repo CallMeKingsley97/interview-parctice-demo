@@ -148,7 +148,7 @@ class OrchestratorWrapUpTest {
     @Test
     void openingStillInProgressMakesTheFirstQuestionTheLast() {
         properties = TestProperties.withSession(TestProperties.defaults(),
-                new InterviewProperties.Session(1_000, 90_000));
+                new InterviewProperties.Session(1_000, 90_000, 5000));
         build();
         String sessionId = "ses_opening";
         when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))

@@ -50,6 +50,7 @@ async def test_json_mode_is_one_call() -> None:
     assert payload["response_format"] == {"type": "json_object"}
     assert payload["stream"] is False
     assert payload["temperature"] == 0
+    assert "thinking" not in payload
     assert seen[0].headers["authorization"] == "Bearer test-key"
     assert seen[0].url.path == "/v1/chat/completions"
 
@@ -96,6 +97,29 @@ async def test_azure_v1_uses_chat_completions_and_api_key() -> None:
     assert "api-version" not in seen[0].url.params
     payload = json.loads(seen[0].content)
     assert payload["model"] == "gpt-4.1-mini"
+    assert "thinking" not in payload
+
+
+async def test_glm_disables_thinking() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+        return httpx.Response(200, json=body)
+
+    settings = _settings(
+        llm_base_url="https://open.bigmodel.cn/api/paas/v4",
+        llm_provider="openai",
+        llm_model="glm-4.6v",
+    )
+    client = _client(settings, handler)
+    await client.complete_json(task="plan", system="Return a JSON object.", user="{}")
+    assert seen[0].headers["authorization"] == "Bearer test-key"
+    assert seen[0].url.path == "/api/paas/v4/chat/completions"
+    payload = json.loads(seen[0].content)
+    assert payload["model"] == "glm-4.6v"
+    assert payload["thinking"] == {"type": "disabled"}
 
 
 async def test_timeout_does_not_retry() -> None:

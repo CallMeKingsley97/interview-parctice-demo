@@ -1,13 +1,14 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { withTicket } from "../api/client";
-import { createSession, endSession, getReport, getSession, parseDocument, retryPlan, startSession } from "../api/endpoints";
-import { ApiError, type QuestionType, type Report, type ServerEvent, type SpeechMode } from "../api/types";
+import { createSession, endSession, getReport, getSession, getSpeechOptions, parseDocument, retryPlan, startSession } from "../api/endpoints";
+import { ApiError, type ModelProfile, type QuestionType, type Report, type ServerEvent, type SpeechMode } from "../api/types";
 import { startCapture } from "../audio/capture";
 import { heardLevel } from "../audio/level";
 import { labelsHidden, listMicrophones, micErrorText, preferredMicrophoneId, runMicCheck, unlockMicrophones } from "../audio/micCheck";
 import { PlayerQueue } from "../audio/player";
 import { SAMPLE_CASES } from "../features/setup/presets";
 import { withPreview, type PreviewPage } from "./preview";
+import { freshClock, noteMic, takeCaption, takeReply, type LatencyClock } from "./latency";
 import { initialLive, reduceEvent, type LiveState } from "./reduce";
 
 export type FormState = {
@@ -16,6 +17,8 @@ export type FormState = {
   jdText: string;
   resumeText: string;
   speechMode: SpeechMode;
+  textModel: ModelProfile;
+  b2Profile: ModelProfile;
   cameraOn: boolean;
   consent: boolean;
 };
@@ -40,6 +43,9 @@ export type AppState = LiveState & {
   micMessage: string;
   micLevel: number;
   voiceLive: boolean;
+  captionLatencyMs: number | null;
+  previousCaptionLatencyMs: number | null;
+  replyLatencyMs: number | null;
   checking: boolean;
   submitting: boolean;
   starting: boolean;
@@ -48,6 +54,10 @@ export type AppState = LiveState & {
   serverCamera: boolean;
   report: Report | null;
   reportError: string;
+  toast: string;
+  b1Available: boolean;
+  textAvailable: { local: boolean; remote: boolean };
+  b2Available: { local: boolean; remote: boolean };
 };
 
 const initialForm = (): FormState => ({
@@ -55,10 +65,27 @@ const initialForm = (): FormState => ({
   company: "",
   jdText: "",
   resumeText: "",
-  speechMode: "B1",
+  speechMode: "B2",
+  textModel: "local",
+  b2Profile: "local",
   cameraOn: false,
   consent: false,
 });
+
+function chooseProfile(
+  touched: boolean,
+  current: ModelProfile,
+  availability: { local: boolean; remote: boolean } | undefined,
+): ModelProfile {
+  const localOk = availability?.local !== false;
+  const remoteOk = availability?.remote === true;
+  if (touched) {
+    if (current === "remote" && remoteOk) return "remote";
+    if (current === "local" && localOk) return "local";
+  }
+  if (!localOk && remoteOk) return "remote";
+  return "local";
+}
 
 function initialState(): AppState {
   return {
@@ -82,6 +109,9 @@ function initialState(): AppState {
     micMessage: "",
     micLevel: 0,
     voiceLive: false,
+    captionLatencyMs: null,
+    previousCaptionLatencyMs: null,
+    replyLatencyMs: null,
     checking: false,
     submitting: false,
     starting: false,
@@ -90,7 +120,21 @@ function initialState(): AppState {
     serverCamera: false,
     report: null,
     reportError: "",
+    toast: "",
+    b1Available: true,
+    textAvailable: { local: true, remote: false },
+    b2Available: { local: true, remote: false },
   };
+}
+
+function terminalPlan(status: string) {
+  return status === "READY" || status === "FAILED" || status === "INVALID_JOB";
+}
+
+function planNotice(message: string) {
+  const text = message.trim();
+  if (!text || text === "Plan generation failed") return "k:planFail";
+  return text;
 }
 
 type SessionActions = {
@@ -109,6 +153,7 @@ type SessionActions = {
   toggleMic: () => Promise<void>;
   practiceAnother: () => void;
   clearBanner: () => void;
+  clearToast: () => void;
   showBanner: (message: string) => void;
   showPreview: (page: PreviewPage) => void;
 };
@@ -134,7 +179,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const player = useRef(new PlayerQueue());
   const audioCtx = useRef<AudioContext | null>(null);
   const stopMic = useRef<(() => void) | null>(null);
+  const micOpening = useRef(false);
   const clientSeq = useRef(0);
+  const speechTouched = useRef(false);
+  const textTouched = useRef(false);
+  const b2Touched = useRef(false);
   const pingTimer = useRef(0);
   const micRun = useRef(0);
   const micTicket = useRef(0);
@@ -150,6 +199,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const enteredReview = useRef(false);
   const reviewTimer = useRef(0);
   const reviewFallback = useRef(0);
+  const toastedPlan = useRef("");
+  const latencyClock = useRef<LatencyClock>(freshClock());
 
   function patch(partial: Partial<AppState>) {
     setState((current) => ({ ...current, ...partial }));
@@ -203,6 +254,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       levelHeld.current = 0;
       patch({ voiceLive: false, micLevel: 0 });
     }
+    noteCandidatePause(rms);
     if (!micWanted.current || live.speechMode !== "B1" || live.aiState !== "SPEAKING" || !live.turnId || bargeFor.current === live.turnId) {
       if (live.aiState !== "SPEAKING") voicedMs.current = 0;
       return;
@@ -227,11 +279,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   async function openMic() {
     const ctx = audioCtx.current;
     if (!ctx || stateRef.current.ending || !micWanted.current) return;
-    if (stopMic.current) return;
+    if (stopMic.current || micOpening.current) return;
+    micOpening.current = true;
     try {
       await ctx.resume();
       const capture = await startCapture(ctx, stateRef.current.deviceId, onMicFrame, publishLevel);
-      if (!micWanted.current || stateRef.current.ending) {
+      if (!micWanted.current || stateRef.current.ending || stopMic.current) {
         capture.stop();
         return;
       }
@@ -240,6 +293,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       patch({ voiceLive: audioWs.current?.readyState === WebSocket.OPEN, micLevel: 0 });
     } catch (err) {
       patch({ banner: micErrorText(err), voiceLive: false, micLevel: 0 });
+    } finally {
+      micOpening.current = false;
     }
   }
 
@@ -266,12 +321,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       resumeFileName: current.resumeFileName,
       screen: "setup",
       banner,
+      toast: banner,
       sessionId: null,
       deviceId: current.deviceId,
       mics: current.mics,
       micLevel: 0,
       voiceLive: false,
+      captionLatencyMs: null,
+      previousCaptionLatencyMs: null,
+      replyLatencyMs: null,
     }));
+    latencyClock.current = freshClock();
   }
 
   function sendEvent(frame: object) {
@@ -309,7 +369,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  function noteCandidatePause(rms: number) {
+    const live = stateRef.current;
+    if (live.screen !== "interview" || live.aiState === "SPEAKING" || live.aiState === "ENDING") return;
+    latencyClock.current = noteMic(latencyClock.current, rms, Date.now(), 40);
+  }
+
+  function publishCaption(ms: number) {
+    const previous = stateRef.current.captionLatencyMs;
+    patch({ captionLatencyMs: ms, previousCaptionLatencyMs: previous });
+  }
+
+  function publishReply(ms: number) {
+    patch({ replyLatencyMs: ms });
+  }
+
   function onServerEvent(event: ServerEvent) {
+    if (event.type === "USER_TRANSCRIPT") {
+      const taken = takeCaption(latencyClock.current, Date.now());
+      latencyClock.current = taken.clock;
+      if (taken.ms != null) publishCaption(taken.ms);
+    } else if (event.type === "AI_TEXT" || event.type === "QUESTION") {
+      const taken = takeReply(latencyClock.current, Date.now());
+      latencyClock.current = taken.clock;
+      if (taken.ms != null) publishReply(taken.ms);
+    }
     if (event.type === "TTS_BEGIN") {
       const turnId = turnOf(event);
       player.current.beginTurn(turnId);
@@ -326,6 +410,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState((current) => {
       const next = { ...current, ...reduceEvent(current, event) };
       if (next.reportStatus !== current.reportStatus) noteTerminal(next.reportStatus);
+      if (next.planStatus === "FAILED" && (current.planStatus !== "FAILED" || current.toast === "" || current.toast === "k:planFail")) {
+        const notice = planNotice(next.planMessage);
+        if (current.toast === "" || notice !== "k:planFail") next.toast = notice;
+      }
       if (next.planStatus === "INVALID_JOB" && current.screen === "check" && current.planStatus !== "INVALID_JOB") {
         const message = next.planMessage || "k:jobInvalid";
         queueMicrotask(() => leaveToSetup(message));
@@ -417,33 +505,76 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (state.screen !== "check" || !state.sessionId) return;
+    if (terminalPlan(state.planStatus)) {
+      if (state.planStatus !== "FAILED" || toastedPlan.current === state.sessionId) return;
+      const id = state.sessionId;
+      const known = state.planMessage.trim();
+      if (known) {
+        toastedPlan.current = id;
+        patch({ toast: planNotice(known) });
+        return;
+      }
+      let cancel = false;
+      void getSession(id).then((data) => {
+        if (cancel || stateRef.current.sessionId !== id) return;
+        const planMessage = (data.planMessage || "").trim();
+        toastedPlan.current = id;
+        patch({ planMessage, toast: planNotice(planMessage) });
+      }).catch((err: unknown) => {
+        if (cancel) return;
+        toastedPlan.current = id;
+        const message = err instanceof ApiError ? err.message : "k:planFail";
+        patch({ toast: message });
+      });
+      return () => {
+        cancel = true;
+      };
+    }
     let stop = false;
     const tick = async () => {
       const id = stateRef.current.sessionId;
-      if (!id || stop) return;
+      if (!id || stop || terminalPlan(stateRef.current.planStatus)) return;
       try {
         const data = await getSession(id);
         if (stop || stateRef.current.sessionId !== id) return;
-        setState((current) => ({
-          ...current,
-          planStatus: data.planStatus,
-          speechMode: data.speechMode || current.speechMode,
-          speechModeReason: data.speechModeReason || current.speechModeReason,
-        }));
+        if (terminalPlan(data.planStatus)) {
+          stop = true;
+          if (data.planStatus === "FAILED") toastedPlan.current = id;
+        }
+        setState((current) => {
+          if (current.sessionId !== id) return current;
+          const planMessage = (data.planMessage || "").trim() || current.planMessage;
+          const next: AppState = {
+            ...current,
+            planStatus: data.planStatus,
+            planMessage,
+            speechMode: data.speechMode || current.speechMode,
+            speechModeReason: data.speechModeReason || current.speechModeReason,
+          };
+          if (data.planStatus === "FAILED" && (current.toast === "" || current.toast === "k:planFail")) {
+            const notice = planNotice(planMessage);
+            if (current.toast === "" || notice !== "k:planFail") next.toast = notice;
+          }
+          return next;
+        });
         if (data.planStatus === "INVALID_JOB") {
           leaveToSetup("k:jobInvalid");
         }
       } catch (err) {
-        if (err instanceof ApiError && err.code === "SESSION_NOT_FOUND") patch({ banner: err.message });
+        if (err instanceof ApiError && err.code === "SESSION_NOT_FOUND") {
+          patch({ banner: err.message, toast: err.message });
+        }
       }
     };
     void tick();
-    const timer = window.setInterval(() => void tick(), 2000);
+    const timer = window.setInterval(() => {
+      if (!stop) void tick();
+    }, 2000);
     return () => {
       stop = true;
       window.clearInterval(timer);
     };
-  }, [state.screen, state.sessionId]);
+  }, [state.screen, state.sessionId, state.planStatus]);
 
   useEffect(() => {
     if (state.screen !== "review" || !state.sessionId) return;
@@ -554,10 +685,44 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [state.screen, state.sessionId]);
 
+  useEffect(() => {
+    let cancel = false;
+    getSpeechOptions().then((options) => {
+      if (cancel) return;
+      const mode = options.defaultMode === "B2" ? "B2" : "B1";
+      setState((current) => {
+        const textModel = chooseProfile(textTouched.current, current.form.textModel, options.textModel);
+        const b2Profile = chooseProfile(b2Touched.current, current.form.b2Profile, options.b2Profile);
+        const speechMode = b2Profile === "local" || !options.b1Available
+          ? "B2"
+          : speechTouched.current
+            ? current.form.speechMode
+            : mode;
+        return {
+          ...current,
+          b1Available: options.b1Available,
+          textAvailable: options.textModel ?? current.textAvailable,
+          b2Available: options.b2Profile ?? current.b2Available,
+          form: { ...current.form, speechMode, textModel, b2Profile },
+        };
+      });
+    }).catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, []);
+
   const actions = useMemo<SessionActions>(() => ({
     setField(key, value) {
+      if (key === "speechMode") speechTouched.current = true;
+      if (key === "textModel") textTouched.current = true;
+      if (key === "b2Profile") b2Touched.current = true;
       setState((current) => {
+        if (key === "speechMode" && value === "B1" && (current.form.b2Profile === "local" || !current.b1Available)) {
+          return current;
+        }
         const form = { ...current.form, [key]: value };
+        if (key === "b2Profile" && value === "local") form.speechMode = "B2";
         if (key === "cameraOn" && value === false) form.consent = false;
         const errors = { ...current.errors };
         if (key === "jobTitle") delete errors.title;
@@ -637,6 +802,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           resumeText: current.form.resumeText.trim(),
           questionTypes: current.typeOrder,
           speechMode: current.form.speechMode,
+          textModel: current.form.textModel,
+          b2Profile: current.form.b2Profile,
           cameraEnabled: current.form.cameraOn,
         });
         enteredReview.current = false;
@@ -699,12 +866,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const id = stateRef.current.sessionId;
       if (!id) return;
       try {
+        toastedPlan.current = "";
         const data = await retryPlan(id);
-        patch({ planStatus: (data.planStatus as AppState["planStatus"]) || "GENERATING", planMessage: "", banner: "" });
+        patch({ planStatus: (data.planStatus as AppState["planStatus"]) || "GENERATING", planMessage: "", banner: "", toast: "" });
       } catch (err) {
         const message = err instanceof ApiError ? err.message : "k:planFail";
         if (err instanceof ApiError && err.code === "INVALID_JOB") leaveToSetup(message);
-        else patch({ banner: message });
+        else patch({ banner: message, toast: message });
       }
     },
     editJob() {
@@ -796,6 +964,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     clearBanner() {
       patch({ banner: "" });
+    },
+    clearToast() {
+      patch({ toast: "" });
     },
     showBanner(message: string) {
       patch({ banner: message });

@@ -88,11 +88,43 @@ export function SetupScreen() {
           {state.errors.types && <small className="field-error">{copy(state.errors.types)}</small>}
         </div>
         <fieldset className="field-block">
+          <legend>{t("textModel")}</legend>
+          <div className="mode-row">
+            <label className="choice">
+              <input type="radio" name="textModel" value="local" checked={state.form.textModel === "local"} disabled={!state.textAvailable.local} onChange={() => actions.setField("textModel", "local")} />
+              <span className="dot" aria-hidden="true" />
+              <span>{t("textLocal")}</span>
+            </label>
+            <label className="choice">
+              <input type="radio" name="textModel" value="remote" checked={state.form.textModel === "remote"} disabled={!state.textAvailable.remote} onChange={() => actions.setField("textModel", "remote")} />
+              <span className="dot" aria-hidden="true" />
+              <span>{t("textRemote")}</span>
+            </label>
+          </div>
+          <p className="help">{t("textHelp")}</p>
+        </fieldset>
+        <fieldset className="field-block">
+          <legend>{t("b2Line")}</legend>
+          <div className="mode-row">
+            <label className="choice">
+              <input type="radio" name="b2Profile" value="local" checked={state.form.b2Profile === "local"} disabled={!state.b2Available.local} onChange={() => actions.setField("b2Profile", "local")} />
+              <span className="dot" aria-hidden="true" />
+              <span>{t("b2Local")}</span>
+            </label>
+            <label className="choice">
+              <input type="radio" name="b2Profile" value="remote" checked={state.form.b2Profile === "remote"} disabled={!state.b2Available.remote} onChange={() => actions.setField("b2Profile", "remote")} />
+              <span className="dot" aria-hidden="true" />
+              <span>{t("b2Remote")}</span>
+            </label>
+          </div>
+          <p className="help">{state.form.b2Profile === "local" ? t("b2LocalHelp") : state.b1Available ? t("b2RemoteHelp") : t("b2RemoteNoB1")}</p>
+        </fieldset>
+        <fieldset className="field-block">
           <legend>{t("speak")}</legend>
           <div className="mode-row">
             {(["B1", "B2"] as const).map((mode) => (
               <label className="choice" key={mode}>
-                <input type="radio" name="speech" value={mode} checked={state.form.speechMode === mode} onChange={() => actions.setField("speechMode", mode)} />
+                <input type="radio" name="speech" value={mode} checked={state.form.speechMode === mode} disabled={mode === "B1" && (state.form.b2Profile === "local" || !state.b1Available)} onChange={() => actions.setField("speechMode", mode)} />
                 <span className="dot" aria-hidden="true" />
                 <span>{mode === "B1" ? t("standard") : t("live")}</span>
               </label>

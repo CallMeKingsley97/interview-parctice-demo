@@ -62,9 +62,11 @@ public class SessionService {
     private final TicketService ticketService;
     private final ConnectionUrlBuilder connectionUrlBuilder;
     private final SpeechModeResolver speechModeResolver;
+    private final ModelCatalog modelCatalog;
     private final SessionViewAssembler viewAssembler;
     private final InterviewProperties properties;
     private final ApplicationEventPublisher eventPublisher;
+    private final SessionPresence presence;
 
     public SessionService(SessionMapper sessionMapper,
                           PlanMapper planMapper,
@@ -74,9 +76,11 @@ public class SessionService {
                           TicketService ticketService,
                           ConnectionUrlBuilder connectionUrlBuilder,
                           SpeechModeResolver speechModeResolver,
+                          ModelCatalog modelCatalog,
                           SessionViewAssembler viewAssembler,
                           InterviewProperties properties,
-                          ApplicationEventPublisher eventPublisher) {
+                          ApplicationEventPublisher eventPublisher,
+                          SessionPresence presence) {
         this.sessionMapper = sessionMapper;
         this.planMapper = planMapper;
         this.planService = planService;
@@ -85,9 +89,11 @@ public class SessionService {
         this.ticketService = ticketService;
         this.connectionUrlBuilder = connectionUrlBuilder;
         this.speechModeResolver = speechModeResolver;
+        this.modelCatalog = modelCatalog;
         this.viewAssembler = viewAssembler;
         this.properties = properties;
         this.eventPublisher = eventPublisher;
+        this.presence = presence;
     }
 
     /**
@@ -112,6 +118,11 @@ public class SessionService {
         String sessionId = idGenerator.sessionId();
         OffsetDateTime now = OffsetDateTime.now();
         SpeechModeResolver.Resolved mode = speechModeResolver.resolve(request.speechMode());
+        if (explicitLocalSpeech(request.b2Profile()) && mode.effective() == SpeechMode.B1) {
+            throw new ApiException(ErrorCode.INVALID_ARGUMENT, "B1 is not available when the speech line is local");
+        }
+        String textModel = modelCatalog.requireText(request.textModel());
+        String b2Profile = modelCatalog.requireB2(request.b2Profile(), mode.effective());
 
         SessionEntity session = new SessionEntity();
         session.setId(sessionId);
@@ -133,7 +144,7 @@ public class SessionService {
         session.setDurationMs(properties.session().durationMs());
         session.setSilenceMs((int) properties.answer().silenceMs());
         session.setCameraEnabled(Boolean.TRUE.equals(request.cameraEnabled()));
-        session.setConfigSnapshot(jsonCodec.toJson(configSnapshot(questionCount)));
+        session.setConfigSnapshot(jsonCodec.toJson(configSnapshot(questionCount, textModel, b2Profile)));
         session.setVersion(0);
         session.setCreatedAt(now);
         session.setUpdatedAt(now);
@@ -171,7 +182,23 @@ public class SessionService {
      * @return 视图
      */
     public SessionViewResponse get(String sessionId) {
-        return viewAssembler.toView(getRequired(sessionId));
+        SessionEntity session = getRequired(sessionId);
+        if (SessionStatus.CREATED.name().equals(session.getSessionStatus())) {
+            presence.seenCreated(sessionId);
+        }
+        return viewAssembler.toView(session, planMessage(session));
+    }
+
+    private String planMessage(SessionEntity session) {
+        String status = session.getPlanStatus();
+        if (!PlanStatus.FAILED.name().equals(status) && !PlanStatus.INVALID_JOB.name().equals(status)) {
+            return null;
+        }
+        PlanEntity plan = planMapper.findLatest(session.getId());
+        if (plan == null) {
+            return null;
+        }
+        return plan.getErrorMessage();
     }
 
     /**
@@ -212,6 +239,9 @@ public class SessionService {
         if (SessionStatus.IN_PROGRESS.name().equals(session.getSessionStatus())
                 || SessionStatus.ENDING.name().equals(session.getSessionStatus())
                 || SessionStatus.COMPLETED.name().equals(session.getSessionStatus())) {
+            if (SessionStatus.IN_PROGRESS.name().equals(session.getSessionStatus())) {
+                presence.armInProgress(sessionId);
+            }
             return new StartInterviewResponse(session.getId(), session.getSessionStatus(),
                     session.getStartedAt(), session.getDurationMs(),
                     Boolean.TRUE.equals(session.getCameraEnabled()),
@@ -233,6 +263,7 @@ public class SessionService {
         if (updated == 0) {
             SessionEntity latest = getRequired(sessionId);
             if (SessionStatus.IN_PROGRESS.name().equals(latest.getSessionStatus())) {
+                presence.armInProgress(sessionId);
                 return new StartInterviewResponse(latest.getId(), latest.getSessionStatus(),
                         latest.getStartedAt(), latest.getDurationMs(),
                         Boolean.TRUE.equals(latest.getCameraEnabled()),
@@ -241,13 +272,14 @@ public class SessionService {
             throw new ApiException(ErrorCode.SESSION_NOT_STARTABLE, "Session changed before start");
         }
         eventPublisher.publishEvent(new SessionStartedEvent(sessionId));
+        presence.armInProgress(sessionId);
         return new StartInterviewResponse(sessionId, SessionStatus.IN_PROGRESS.name(), now,
                 session.getDurationMs(), Boolean.TRUE.equals(session.getCameraEnabled()),
                 session.getQuestionCount() == null ? 0 : session.getQuestionCount());
     }
 
     /**
-     * 结束面试：IN_PROGRESS -> ENDING；ENDING/COMPLETED 幂等返回。
+     * 结束面试：IN_PROGRESS 或 FAILED -> ENDING；ENDING/COMPLETED 幂等返回。
      *
      * @param sessionId 会话 ID
      * @return 结束响应
@@ -256,10 +288,15 @@ public class SessionService {
         SessionEntity session = getRequired(sessionId);
         String status = session.getSessionStatus();
         if (SessionStatus.ENDING.name().equals(status) || SessionStatus.COMPLETED.name().equals(status)) {
+            presence.cancel(sessionId);
             if (ReportStatus.FAILED.name().equals(session.getReportStatus())) {
                 eventPublisher.publishEvent(new SessionEndingEvent(sessionId, true));
             }
             return new EndInterviewResponse(sessionId, status, session.getReportStatus());
+        }
+        if (SessionStatus.FAILED.name().equals(status)) {
+            // 语音通道在开始时失败会把进行中的会话打成 FAILED。结束按钮仍要能收尾并生成报告。
+            return endFromFailed(sessionId);
         }
         if (!SessionStatus.IN_PROGRESS.name().equals(status)) {
             throw new ApiException(ErrorCode.SESSION_NOT_ACTIVE, "Session is not active");
@@ -271,6 +308,21 @@ public class SessionService {
             SessionEntity latest = getRequired(sessionId);
             return new EndInterviewResponse(sessionId, latest.getSessionStatus(), latest.getReportStatus());
         }
+        presence.cancel(sessionId);
+        sessionMapper.updateReportStatus(sessionId, ReportStatus.GENERATING.name(), now);
+        eventPublisher.publishEvent(new SessionEndingEvent(sessionId, false));
+        return new EndInterviewResponse(sessionId, SessionStatus.ENDING.name(), ReportStatus.GENERATING.name());
+    }
+
+    private EndInterviewResponse endFromFailed(String sessionId) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int updated = sessionMapper.casSessionStatus(sessionId, SessionStatus.FAILED.name(),
+                SessionStatus.ENDING.name(), now, now);
+        if (updated == 0) {
+            SessionEntity latest = getRequired(sessionId);
+            return new EndInterviewResponse(sessionId, latest.getSessionStatus(), latest.getReportStatus());
+        }
+        presence.cancel(sessionId);
         sessionMapper.updateReportStatus(sessionId, ReportStatus.GENERATING.name(), now);
         eventPublisher.publishEvent(new SessionEndingEvent(sessionId, false));
         return new EndInterviewResponse(sessionId, SessionStatus.ENDING.name(), ReportStatus.GENERATING.name());
@@ -286,6 +338,7 @@ public class SessionService {
         int updated = sessionMapper.casSessionStatus(sessionId, SessionStatus.IN_PROGRESS.name(),
                 SessionStatus.ENDING.name(), now, now);
         if (updated > 0) {
+            presence.cancel(sessionId);
             log.info("Session moved to ENDING, sessionId={}", sessionId);
         }
     }
@@ -296,6 +349,7 @@ public class SessionService {
      * @param sessionId 会话 ID
      */
     public void complete(String sessionId) {
+        presence.cancel(sessionId);
         OffsetDateTime now = OffsetDateTime.now();
         sessionMapper.casSessionStatus(sessionId, SessionStatus.ENDING.name(),
                 SessionStatus.COMPLETED.name(), now, now);
@@ -307,6 +361,7 @@ public class SessionService {
      * @param sessionId 会话 ID
      */
     public void fail(String sessionId) {
+        presence.cancel(sessionId);
         OffsetDateTime now = OffsetDateTime.now();
         sessionMapper.casSessionStatus(sessionId, SessionStatus.IN_PROGRESS.name(),
                 SessionStatus.FAILED.name(), now, now);
@@ -355,6 +410,7 @@ public class SessionService {
      */
     private void schedulePlanGenerationAfterCommit(String sessionId) {
         Runnable schedule = () -> {
+            presence.armCreated(sessionId);
             try {
                 planService.scheduleGenerate(sessionId, 1);
             } catch (RuntimeException ex) {
@@ -374,13 +430,15 @@ public class SessionService {
         });
     }
 
-    private Map<String, Object> configSnapshot(int questionCount) {
+    private Map<String, Object> configSnapshot(int questionCount, String textModel, String b2Profile) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("questionCount", questionCount);
         snapshot.put("durationMs", properties.session().durationMs());
         snapshot.put("silenceMs", properties.answer().silenceMs());
         snapshot.put("snapshotMinutes", properties.camera().snapshotMinutes());
         snapshot.put("ticketTtlSeconds", properties.ticket().ttlSeconds());
+        snapshot.put("textModel", textModel);
+        snapshot.put("b2Profile", b2Profile);
         return snapshot;
     }
 
@@ -398,6 +456,10 @@ public class SessionService {
             throw new ApiException(ErrorCode.INVALID_ARGUMENT, "Unsupported questionType");
         }
         return ordered;
+    }
+
+    private static boolean explicitLocalSpeech(String b2Profile) {
+        return b2Profile != null && "local".equalsIgnoreCase(b2Profile.trim());
     }
 
     private static String blankToNull(String value) {

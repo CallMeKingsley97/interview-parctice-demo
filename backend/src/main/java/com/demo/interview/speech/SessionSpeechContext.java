@@ -13,6 +13,7 @@ import com.demo.interview.plan.domain.PlanSlotView;
  * @param planBrief     计划简述
  * @param roleSummary   职位摘要
  * @param currentSlot   当前主问题槽
+ * @param b2Profile     B2 线路，local 或 remote
  */
 public record SessionSpeechContext(
         String sessionId,
@@ -21,5 +22,19 @@ public record SessionSpeechContext(
         String language,
         String planBrief,
         String roleSummary,
-        PlanSlotView currentSlot) {
+        PlanSlotView currentSlot,
+        String b2Profile) {
+
+    /**
+     * 未指定 B2 线路时使用本地。
+     */
+    public SessionSpeechContext(String sessionId,
+                                SpeechMode requestedMode,
+                                SpeechMode effectiveMode,
+                                String language,
+                                String planBrief,
+                                String roleSummary,
+                                PlanSlotView currentSlot) {
+        this(sessionId, requestedMode, effectiveMode, language, planBrief, roleSummary, currentSlot, "local");
+    }
 }

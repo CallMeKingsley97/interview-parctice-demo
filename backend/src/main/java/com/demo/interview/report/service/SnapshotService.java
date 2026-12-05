@@ -3,6 +3,7 @@ package com.demo.interview.report.service;
 import com.demo.interview.agent.AgentClient;
 import com.demo.interview.agent.AgentDtos;
 import com.demo.interview.common.config.InterviewProperties;
+import com.demo.interview.common.config.ModelProfiles;
 import com.demo.interview.common.error.ApiException;
 import com.demo.interview.common.error.ErrorCode;
 import com.demo.interview.common.type.SessionStatus;
@@ -125,7 +126,7 @@ public class SnapshotService {
         try {
             String base64 = Base64.getEncoder().encodeToString(data);
             AgentDtos.SnapshotResponse response = agentClient.analyzeSnapshot(
-                    new AgentDtos.SnapshotRequest(minuteMark, mimeType, base64));
+                    new AgentDtos.SnapshotRequest(minuteMark, mimeType, base64), textModel(sessionId));
             if (response == null || response.text() == null || response.text().isBlank()) {
                 return;
             }
@@ -156,5 +157,10 @@ public class SnapshotService {
             }
         }
         return true;
+    }
+
+    private String textModel(String sessionId) {
+        SessionEntity session = sessionMapper.findById(sessionId);
+        return ModelProfiles.textModel(session == null ? null : session.getConfigSnapshot());
     }
 }

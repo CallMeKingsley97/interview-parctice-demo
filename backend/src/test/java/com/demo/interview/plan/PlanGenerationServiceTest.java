@@ -41,6 +41,7 @@ class PlanGenerationServiceTest {
     private PlanService planService;
     private AgentClient agentClient;
     private PlanGenerationService service;
+    private SessionEntity session;
 
     private final Executor directExecutor = Runnable::run;
 
@@ -57,7 +58,7 @@ class PlanGenerationServiceTest {
         service = new PlanGenerationService(planMapper, sessionMapper, planService, sanitizer,
                 agentClient, props, directExecutor, Mockito.mock(ApplicationEventPublisher.class));
 
-        SessionEntity session = new SessionEntity();
+        session = new SessionEntity();
         session.setId("ses_1");
         session.setJobTitle("Data Engineer");
         session.setJdText("Responsibilities\nBuild pipelines\nOwn quality");
@@ -74,11 +75,11 @@ class PlanGenerationServiceTest {
 
     @Test
     void retryableFailuresAreAttemptedExactlyFourTimes() {
-        when(agentClient.plan(any())).thenThrow(new AgentException("plan", "timeout", true, true));
+        when(agentClient.plan(any(), any())).thenThrow(new AgentException("plan", "timeout", true, true));
 
         service.generate("ses_1", 1);
 
-        verify(agentClient, times(4)).plan(any());
+        verify(agentClient, times(4)).plan(any(), any());
         // 全部失败后计划置 FAILED。
         verify(planMapper).casStatus(eq("ses_1"), eq(1), eq("GENERATING"), eq("FAILED"),
                 eq("PLAN_FAILED"), anyString(), any());
@@ -87,11 +88,11 @@ class PlanGenerationServiceTest {
 
     @Test
     void nonRetryableFailureStopsImmediately() {
-        when(agentClient.plan(any())).thenThrow(new AgentException("plan", "invalid job", false, false));
+        when(agentClient.plan(any(), any())).thenThrow(new AgentException("plan", "invalid job", false, false));
 
         service.generate("ses_1", 1);
 
-        verify(agentClient, times(1)).plan(any());
+        verify(agentClient, times(1)).plan(any(), any());
         verify(planMapper).casStatus(eq("ses_1"), eq(1), eq("GENERATING"), eq("FAILED"),
                 eq("PLAN_FAILED"), anyString(), any());
     }
@@ -99,24 +100,24 @@ class PlanGenerationServiceTest {
     @Test
     void validationFailureRetriesAndThenFails() {
         AgentDtos.PlanResponse invalid = new AgentDtos.PlanResponse("Senior", "", "", null, java.util.List.of());
-        when(agentClient.plan(any())).thenReturn(invalid);
+        when(agentClient.plan(any(), any())).thenReturn(invalid);
         when(planService.applyPlan(anyString(), any(), any(), any())).thenReturn(false);
 
         service.generate("ses_1", 1);
 
         // 校验失败也计入 4 次尝试（与 CR-003 口径一致）。
-        verify(agentClient, times(4)).plan(any());
+        verify(agentClient, times(4)).plan(any(), any());
         verify(planService, times(4)).applyPlan(anyString(), any(), any(), any());
     }
 
     @Test
     void successfulFirstAttemptStopsRetrying() {
-        when(agentClient.plan(any())).thenReturn(validResponse());
+        when(agentClient.plan(any(), any())).thenReturn(validResponse());
         when(planService.applyPlan(anyString(), any(), any(), any())).thenReturn(true);
 
         service.generate("ses_1", 1);
 
-        verify(agentClient, times(1)).plan(any());
+        verify(agentClient, times(1)).plan(any(), any());
         verify(planService, times(1)).applyPlan(anyString(), any(), any(), any());
         verify(planMapper, never()).casStatus(anyString(), anyInt(), anyString(), anyString(),
                 anyString(), any(), any());
@@ -132,9 +133,24 @@ class PlanGenerationServiceTest {
 
         invalidService.generate("ses_1", 1);
 
-        verify(agentClient, never()).plan(any());
+        verify(agentClient, never()).plan(any(), any());
         verify(planMapper).casStatus(eq("ses_1"), eq(1), eq("GENERATING"), eq("INVALID_JOB"),
                 eq("INVALID_JOB"), anyString(), any());
+    }
+
+    @Test
+    void abortedSessionStopsFurtherAttempts() {
+        session.setSessionStatus("CREATED");
+        when(agentClient.plan(any(), any())).thenAnswer(invocation -> {
+            session.setSessionStatus("ABORTED");
+            throw new AgentException("plan", "timeout", true, true);
+        });
+
+        service.generate("ses_1", 1);
+
+        verify(agentClient, times(1)).plan(any(), any());
+        verify(planMapper, never()).casStatus(anyString(), anyInt(), anyString(), anyString(),
+                any(), any(), any());
     }
 
     @Test
@@ -143,7 +159,7 @@ class PlanGenerationServiceTest {
 
         service.generate("ses_1", 1);
 
-        verify(agentClient, never()).plan(any());
+        verify(agentClient, never()).plan(any(), any());
     }
 
     private static AgentDtos.PlanResponse validResponse() {

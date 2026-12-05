@@ -17,6 +17,8 @@ import java.util.List;
  * @param language      语言，默认 en-US
  * @param speechMode    请求模式，可空
  * @param cameraEnabled 是否开启摄像头
+ * @param textModel     文字模型 local 或 remote，可空
+ * @param b2Profile     B2 线路 local 或 remote，可空
  */
 public record CreateSessionRequest(
         @NotBlank String jobTitle,
@@ -26,5 +28,7 @@ public record CreateSessionRequest(
         @NotEmpty List<QuestionType> questionTypes,
         String language,
         String speechMode,
-        Boolean cameraEnabled) {
+        Boolean cameraEnabled,
+        String textModel,
+        String b2Profile) {
 }

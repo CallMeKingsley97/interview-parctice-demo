@@ -1,23 +1,50 @@
+import { useEffect, useState } from "react";
 import { LanguageSwitch } from "../../components/LanguageSwitch";
 import { useCopy, useLocale } from "../../i18n/locale";
 import { useSession } from "../../state/session";
+
+function useElapsedSeconds(running: boolean) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!running) {
+      setSeconds(0);
+      return;
+    }
+    const started = Date.now();
+    setSeconds(0);
+    const id = window.setInterval(() => {
+      setSeconds(Math.floor((Date.now() - started) / 1000));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [running]);
+  return seconds;
+}
 
 export function CheckScreen() {
   const { state, actions } = useSession();
   const { t } = useLocale();
   const copy = useCopy();
+  const preparing = state.planStatus !== "READY" && state.planStatus !== "FAILED" && state.planStatus !== "INVALID_JOB";
+  const elapsed = useElapsedSeconds(preparing);
   const role = state.form.company.trim()
     ? t("roleAt", { title: state.form.jobTitle.trim(), company: state.form.company.trim() })
     : state.form.jobTitle.trim();
   let gate = "";
-  if (state.planStatus !== "READY") gate = state.planStatus === "FAILED" ? t("planFail") : t("questionsWaiting");
-  else if (!state.deviceId) gate = state.mics.length === 0 ? (state.micsLoaded ? t("allowMicHelp") : t("findingMic")) : t("chooseMic");
+  if (state.planStatus !== "READY") {
+    gate = state.planStatus === "FAILED"
+      ? t("planFail")
+      : preparing
+        ? t("questionsWaitingWait", { seconds: elapsed })
+        : t("questionsWaiting");
+  } else if (!state.deviceId) gate = state.mics.length === 0 ? (state.micsLoaded ? t("allowMicHelp") : t("findingMic")) : t("chooseMic");
   else if (state.micPassedDeviceId !== state.deviceId) gate = t("checkMicGate");
   const planCopy = state.planStatus === "READY"
     ? t("questionsReady")
     : state.planStatus === "FAILED"
       ? (state.planMessage ? copy(state.planMessage) : t("planFail"))
-      : t("questionsPreparing");
+      : preparing
+        ? t("questionsPreparingWait", { seconds: elapsed })
+        : t("questionsPreparing");
 
   return (
     <section className="sheet">
@@ -28,7 +55,7 @@ export function CheckScreen() {
         <p className="role-line">{t("channelNow", { mode: state.speechMode || state.form.speechMode })}</p>
         <ul className="rules">
           <li>{t("ruleOrder")}</li>
-          <li>{state.form.speechMode === "B2" ? t("ruleB2") : t("ruleB1")}</li>
+          <li>{(state.speechMode || state.form.speechMode) === "B2" ? t("ruleB2") : t("ruleB1")}</li>
           <li>{t("ruleSource")}</li>
         </ul>
         {!state.form.resumeText.trim() && <p className="help">{t("noResume")}</p>}
@@ -56,14 +83,14 @@ export function CheckScreen() {
         </div>
         <div className="plan">
           <span className="status-dot" data-status={state.planStatus || "GENERATING"} />
-          <p>{planCopy}</p>
+          <p className={preparing ? "plan-wait" : undefined}>{planCopy}</p>
           {state.planStatus === "FAILED" && <button type="button" className="btn btn-quiet" onClick={() => void actions.retry()}>{t("retry")}</button>}
         </div>
         <div className="field-block">
           <button type="button" className="btn btn-primary" disabled={Boolean(gate) || state.starting} onClick={() => void actions.start()}>
             {state.starting ? t("starting") : t("start")}
           </button>
-          <p className="help">{gate}</p>
+          <p className={preparing ? "help plan-wait" : "help"}>{gate}</p>
           <button type="button" className="btn btn-quiet" onClick={actions.editJob}>{t("editJob")}</button>
         </div>
       </div>

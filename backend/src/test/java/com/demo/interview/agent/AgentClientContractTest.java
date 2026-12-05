@@ -94,8 +94,21 @@ class AgentClientContractTest {
         assertThat(response.seniority()).isEqualTo("Senior");
         assertThat(response.slots()).hasSize(1);
         server.verify(1, postRequestedFor(urlEqualTo("/internal/v1/plan"))
+                .withHeader("X-Model-Profile", equalTo("local"))
                 .withRequestBody(matchingJsonPath("$.jobTitle", equalTo("Engineer")))
                 .withRequestBody(matchingJsonPath("$.slots[0].type", equalTo("INTRODUCTORY"))));
+    }
+
+    @Test
+    void planSendsRemoteProfileHeader() {
+        server.stubFor(any(urlEqualTo("/internal/v1/plan"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody(PLAN_JSON)));
+
+        client.plan(planRequest(), "remote");
+
+        server.verify(1, postRequestedFor(urlEqualTo("/internal/v1/plan"))
+                .withHeader("X-Model-Profile", equalTo("remote")));
     }
 
     @Test
@@ -104,8 +117,21 @@ class AgentClientContractTest {
         server.stubFor(any(urlEqualTo("/internal/v1/plan"))
                 .willReturn(aResponse().withStatus(500)));
 
-        assertThatThrownBy(() -> client.plan(planRequest())).isInstanceOf(AgentException.class);
+        assertThatThrownBy(() -> client.plan(planRequest()))
+                .isInstanceOf(AgentException.class)
+                .hasMessage("Agent returned HTTP 500");
         server.verify(1, postRequestedFor(urlEqualTo("/internal/v1/plan")));
+    }
+
+    @Test
+    void httpErrorKeepsAgentMessage() {
+        server.stubFor(any(urlEqualTo("/internal/v1/plan"))
+                .willReturn(aResponse().withStatus(504).withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":{\"code\":\"MODEL_TIMEOUT\",\"message\":\"Model call timed out\"}}")));
+
+        assertThatThrownBy(() -> client.plan(planRequest()))
+                .isInstanceOf(AgentException.class)
+                .hasMessage("Model call timed out (HTTP 504)");
     }
 
     @Test

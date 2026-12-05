@@ -4,9 +4,11 @@ import com.demo.interview.agent.AgentClient;
 import com.demo.interview.agent.AgentDtos;
 import com.demo.interview.agent.AgentException;
 import com.demo.interview.common.config.InterviewProperties;
+import com.demo.interview.common.config.ModelProfiles;
 import com.demo.interview.common.event.PlanStatusChangedEvent;
 import com.demo.interview.common.type.PlanStatus;
 import com.demo.interview.common.type.QuestionType;
+import com.demo.interview.common.type.SessionStatus;
 import com.demo.interview.plan.domain.PlanEntity;
 import com.demo.interview.plan.repository.PlanMapper;
 import com.demo.interview.session.domain.SessionEntity;
@@ -108,19 +110,35 @@ public class PlanGenerationService {
         int attempts = Math.max(1, properties.plan().maxRetries() + 1);
         String lastError = "Plan generation failed";
         for (int attempt = 1; attempt <= attempts; attempt++) {
+            if (aborted(sessionId)) {
+                return;
+            }
             try {
-                AgentDtos.PlanResponse response = agentClient.plan(request);
+                AgentDtos.PlanResponse response = agentClient.plan(request,
+                        ModelProfiles.textModel(session.getConfigSnapshot()));
                 if (planService.applyPlan(sessionId, plan, request, response)) {
+                    return;
+                }
+                if (aborted(sessionId)) {
                     return;
                 }
                 lastError = "Plan validation failed";
             } catch (AgentException ex) {
+                if (aborted(sessionId)) {
+                    return;
+                }
                 lastError = ex.getMessage();
                 if (!ex.retryable()) {
                     break;
                 }
             }
+            if (aborted(sessionId)) {
+                return;
+            }
             log.warn("Plan attempt failed, sessionId={}, attempt={}, error={}", sessionId, attempt, lastError);
+        }
+        if (aborted(sessionId)) {
+            return;
         }
         markFailed(sessionId, planVersion, lastError);
     }
@@ -152,6 +170,11 @@ public class PlanGenerationService {
                 PlanStatus.FAILED.name(), "PLAN_FAILED", truncate(message), now);
         sessionMapper.updatePlanStatus(sessionId, PlanStatus.FAILED.name(), now);
         publishStatus(sessionId, PlanStatus.FAILED, truncate(message));
+    }
+
+    private boolean aborted(String sessionId) {
+        SessionEntity current = sessionMapper.findById(sessionId);
+        return current == null || SessionStatus.ABORTED.name().equals(current.getSessionStatus());
     }
 
     private int plannedCount(SessionEntity session) {

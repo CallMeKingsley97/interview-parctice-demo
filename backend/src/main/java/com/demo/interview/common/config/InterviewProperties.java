@@ -56,8 +56,12 @@ public record InterviewProperties(
     public record Report(int maxGroundingRetries, int poolCore, int poolMax, int poolQueue) {
     }
 
-    /** 单场面试时长，以及结束前提前收题的剩余时间。 */
-    public record Session(long durationMs, long wrapUpMs) {
+    /**
+     * 单场面试时长、结束前提前收题的剩余时间，以及检查页还在出题时的离开宽限。
+     *
+     * @param createdAbsentMs 计划仍在生成时，创建后或事件通道断开后没有查询也没有心跳的等待
+     */
+    public record Session(long durationMs, long wrapUpMs, long createdAbsentMs) {
     }
 
     /** 截图时刻与大小上限。 */
@@ -87,14 +91,17 @@ public record InterviewProperties(
                         int maxConcurrentCalls, String internalToken) {
     }
 
-    /** Azure 语音服务配置；凭据缺失时不影响启动与单测。 */
-    public record Azure(Speech speech, Realtime realtime) {
+    /**
+     * Azure 语音服务配置；凭据缺失时不影响启动与单测。
+     * {@code realtime} 是本地 B2，{@code realtimeRemote} 是远端 B2。
+     */
+    public record Azure(Speech speech, Realtime realtime, Realtime realtimeRemote) {
 
         /** B1：Azure Speech SDK。 */
         public record Speech(String key, String region) {
         }
 
-        /** B2：Azure OpenAI Realtime WebSocket。 */
+        /** B2：Realtime WebSocket。本地和远端各一份。 */
         public record Realtime(String endpoint, String apiKey, String deployment, String apiVersion) {
         }
     }

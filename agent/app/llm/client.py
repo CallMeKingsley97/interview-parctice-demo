@@ -108,7 +108,14 @@ class ChatCompletionClient:
         }
         if self._settings.llm_temperature is not None:
             body["temperature"] = self._settings.llm_temperature
+        # 智谱默认把 JSON 写进推理字段，content 为空。只在 bigmodel 主机上关闭思考，
+        # 切回 Azure / OpenAI 时不带这个字段。
+        if self._uses_glm():
+            body["thinking"] = {"type": "disabled"}
         return body
+
+    def _uses_glm(self) -> bool:
+        return "bigmodel.cn" in self._settings.llm_base_url.lower()
 
 
 def _message_content(response: httpx.Response) -> str:

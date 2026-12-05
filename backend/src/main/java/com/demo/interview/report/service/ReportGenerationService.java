@@ -2,6 +2,7 @@ package com.demo.interview.report.service;
 
 import com.demo.interview.agent.AgentClient;
 import com.demo.interview.agent.AgentDtos;
+import com.demo.interview.common.config.ModelProfiles;
 import com.demo.interview.common.json.JsonCodec;
 import com.demo.interview.common.type.ReportStatus;
 import com.demo.interview.common.type.SessionStatus;
@@ -88,10 +89,11 @@ public class ReportGenerationService {
             return;
         }
         try {
-            AgentDtos.RollupResponse rollup = rollup(sessionId);
+            String textModel = ModelProfiles.textModel(session.getConfigSnapshot());
+            AgentDtos.RollupResponse rollup = rollup(sessionId, textModel);
             PlanSnapshot plan = planQueryService.loadSnapshot(sessionId);
             AgentDtos.ScoreResponse score = agentClient.score(
-                    new AgentDtos.ScoreRequest(plan, toTranscriptItems(answers)));
+                    new AgentDtos.ScoreRequest(plan, toTranscriptItems(answers)), textModel);
             DemoReportBuilder.BuiltReport built = demoReportBuilder.build(score, answers);
             persistReady(session, built, rollup);
         } catch (RuntimeException ex) {
@@ -100,7 +102,7 @@ public class ReportGenerationService {
         }
     }
 
-    private AgentDtos.RollupResponse rollup(String sessionId) {
+    private AgentDtos.RollupResponse rollup(String sessionId, String textModel) {
         sectionSummaryService.ensureAll(sessionId);
         List<AgentDtos.SectionItem> sections = sectionSummaryService.toItems(sessionId);
         List<AgentDtos.SnapshotItem> snapshots = new ArrayList<>();
@@ -111,7 +113,7 @@ public class ReportGenerationService {
         }
         try {
             AgentDtos.RollupResponse response = agentClient.rollup(
-                    new AgentDtos.RollupRequest(sections, snapshots));
+                    new AgentDtos.RollupRequest(sections, snapshots), textModel);
             if (response == null) {
                 return new AgentDtos.RollupResponse("", "", null, null);
             }

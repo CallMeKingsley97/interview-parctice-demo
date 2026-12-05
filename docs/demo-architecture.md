@@ -252,7 +252,7 @@ agent/
 | 参数 | 默认值 | 说明 |
 |---|---:|---|
 | `interview.capacity.max-active-sessions` | 128 | 创建时准入；超出 503 `INTERNAL_ERROR` |
-| `interview.capacity.audio-frames-per-second` | 25 | 每会话 |
+| `interview.capacity.audio-frames-per-second` | 50 | 每会话。麦克风实际是 25 帧/秒，25 的上限会在时钟稍快或帧成对到达时丢掉语音 |
 | `interview.capacity.audio-burst` | 50 | 每会话令牌桶 |
 | `interview.agent.max-concurrent-calls` | 64 | 100 场同答时请求数 >100，以 3s 等待 + 超时失败兜底 |
 | `interview.conversation.pool-core/max/queue` | 32/64/256 | 全局会话 worker |

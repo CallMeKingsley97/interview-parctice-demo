@@ -2,6 +2,7 @@ package com.demo.interview.realtime.ws;
 
 import com.demo.interview.common.json.JsonCodec;
 import com.demo.interview.conversation.ConversationOrchestrator;
+import com.demo.interview.session.service.SessionPresence;
 import com.demo.interview.realtime.event.EventPayloads;
 import com.demo.interview.realtime.event.ServerEvent;
 import com.demo.interview.realtime.event.SessionEventHub;
@@ -33,15 +34,18 @@ public class EventWebSocketHandler extends TextWebSocketHandler {
     private final SessionRuntimeRegistry runtimeRegistry;
     private final ConversationOrchestrator orchestrator;
     private final JsonCodec jsonCodec;
+    private final SessionPresence presence;
 
     public EventWebSocketHandler(SessionEventHub eventHub,
                                  SessionRuntimeRegistry runtimeRegistry,
                                  ConversationOrchestrator orchestrator,
-                                 JsonCodec jsonCodec) {
+                                 JsonCodec jsonCodec,
+                                 SessionPresence presence) {
         this.eventHub = eventHub;
         this.runtimeRegistry = runtimeRegistry;
         this.orchestrator = orchestrator;
         this.jsonCodec = jsonCodec;
+        this.presence = presence;
     }
 
     @Override
@@ -59,6 +63,7 @@ public class EventWebSocketHandler extends TextWebSocketHandler {
         } catch (RuntimeException ex) {
             log.error("Failed to initialize event connection. sessionId={}", sessionId, ex);
         }
+        presence.eventConnected(sessionId);
     }
 
     @Override
@@ -87,8 +92,10 @@ public class EventWebSocketHandler extends TextWebSocketHandler {
         }
         switch (frame.type()) {
             case TYPE_CLIENT_READY -> orchestrator.onClientReady(sessionId);
-            case TYPE_PING -> eventHub.publishPong(sessionId,
-                    frame.clientSeq() == null ? 0L : frame.clientSeq());
+            case TYPE_PING -> {
+                presence.ping(sessionId);
+                eventHub.publishPong(sessionId, frame.clientSeq() == null ? 0L : frame.clientSeq());
+            }
             case TYPE_BARGE_IN -> orchestrator.onBargeIn(sessionId,
                     frame.payload() == null ? null : frame.payload().turnId());
             case TYPE_PLAYBACK_DONE -> orchestrator.onPlaybackDone(sessionId,
@@ -109,6 +116,7 @@ public class EventWebSocketHandler extends TextWebSocketHandler {
             runtime.setEventConnected(false);
         }
         orchestrator.onEventDisconnected(sessionId);
+        presence.eventDisconnected(sessionId);
         log.debug("Event connection closed. sessionId={}, status={}", sessionId, status);
     }
 

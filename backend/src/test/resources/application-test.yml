@@ -20,6 +20,17 @@ spring:
 
 interview:
   public-base-url: ""
+  session:
+    # 切片测试会创建真实会话。宽限保持关闭，避免生成中的计划被收成 ABORTED。
+    created-absent-ms: 3600000
+  speech:
+    # 固定 B1，避免开发机上的 SPEECH_DEFAULT_MODE=B2 改变已有接口断言。
+    default-mode: B1
+  azure:
+    speech:
+      # 占位凭据：让“请求 B1”仍生效。没有凭据时改走 B2 的分支在 SpeechModeResolverTest 里。
+      key: test-speech-key
+      region: westus
   agent:
     base-url: http://localhost:18080
     connect-timeout-ms: 500

@@ -2,6 +2,7 @@ package com.demo.interview.report.service;
 
 import com.demo.interview.agent.AgentClient;
 import com.demo.interview.agent.AgentDtos;
+import com.demo.interview.common.config.ModelProfiles;
 import com.demo.interview.common.event.SlotCompletedEvent;
 import com.demo.interview.conversation.domain.TranscriptSegment;
 import com.demo.interview.conversation.service.TranscriptService;
@@ -9,6 +10,8 @@ import com.demo.interview.plan.domain.PlanSlotView;
 import com.demo.interview.plan.service.PlanQueryService;
 import com.demo.interview.report.domain.SectionSummaryEntity;
 import com.demo.interview.report.repository.SectionSummaryMapper;
+import com.demo.interview.session.domain.SessionEntity;
+import com.demo.interview.session.repository.SessionMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,17 +40,20 @@ public class SectionSummaryService {
     private final TranscriptService transcriptService;
     private final PlanQueryService planQueryService;
     private final AgentClient agentClient;
+    private final SessionMapper sessionMapper;
     private final Executor reportExecutor;
 
     public SectionSummaryService(SectionSummaryMapper sectionSummaryMapper,
                                  TranscriptService transcriptService,
                                  PlanQueryService planQueryService,
                                  AgentClient agentClient,
+                                 SessionMapper sessionMapper,
                                  @Qualifier("reportExecutor") Executor reportExecutor) {
         this.sectionSummaryMapper = sectionSummaryMapper;
         this.transcriptService = transcriptService;
         this.planQueryService = planQueryService;
         this.agentClient = agentClient;
+        this.sessionMapper = sessionMapper;
         this.reportExecutor = reportExecutor;
     }
 
@@ -85,7 +91,7 @@ public class SectionSummaryService {
         String text;
         try {
             AgentDtos.SectionResponse response = agentClient.sectionSummary(
-                    new AgentDtos.SectionRequest(slotNo, question, answerText));
+                    new AgentDtos.SectionRequest(slotNo, question, answerText), textModel(sessionId));
             text = response == null || response.text() == null || response.text().isBlank()
                     ? fallback(answers) : response.text().trim();
         } catch (RuntimeException ex) {
@@ -161,6 +167,11 @@ public class SectionSummaryService {
         String joined = joinAnswers(answers).trim();
         return joined.length() <= FALLBACK_MAX_CHARS
                 ? joined : joined.substring(0, FALLBACK_MAX_CHARS);
+    }
+
+    private String textModel(String sessionId) {
+        SessionEntity session = sessionMapper.findById(sessionId);
+        return ModelProfiles.textModel(session == null ? null : session.getConfigSnapshot());
     }
 
     /**

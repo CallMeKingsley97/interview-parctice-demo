@@ -1,6 +1,7 @@
 package com.demo.interview.conversation;
 
 import com.demo.interview.common.config.InterviewProperties;
+import com.demo.interview.common.config.ModelProfiles;
 import com.demo.interview.common.event.ClosingCompletedEvent;
 import com.demo.interview.common.event.SessionEndingEvent;
 import com.demo.interview.common.id.IdGenerator;
@@ -288,10 +289,12 @@ public class ConversationOrchestrator {
         runtime.setRequestedMode(requested);
         runtime.setEffectiveMode(effective);
         runtime.setSpeechModeReason(reason);
+        runtime.setTextModel(ModelProfiles.textModel(session.getConfigSnapshot()));
 
         SpeechChannelListener listener = new SessionSpeechListener(sessionId);
         SessionSpeechContext context = new SessionSpeechContext(sessionId, requested, effective,
-                session.getLanguage(), runtime.getCandidateBrief(), runtime.getRoleSummary(), first);
+                session.getLanguage(), runtime.getCandidateBrief(), runtime.getRoleSummary(), first,
+                ModelProfiles.b2Profile(session.getConfigSnapshot()));
         SpeechChannelFactory.SpeechChannelSession channelSession;
         try {
             channelSession = speechChannelFactory.open(context, listener);
@@ -389,10 +392,13 @@ public class ConversationOrchestrator {
             generation = runtime.noteFinal(text);
         } else {
             generation = runtime.notePartial(text);
-            String turnId = runtime.getPendingUserTurnId();
-            eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_USER_TRANSCRIPT, sessionId, turnId,
-                    runtime.currentRoundNo() + 1,
-                    new EventPayloads.UserTranscript(text, false, null, null)));
+        }
+        // 智谱没有逐字 partial，定稿也要立刻上屏。5 秒静音仍只决定面试官何时接话。
+        String live = runtime.previewAnswer();
+        if (live != null) {
+            eventHub.publish(sessionId, ServerEvent.of(ServerEvent.TYPE_USER_TRANSCRIPT, sessionId,
+                    runtime.getPendingUserTurnId(), runtime.currentRoundNo() + 1,
+                    new EventPayloads.UserTranscript(live, false, null, null)));
         }
         scheduleCommit(sessionId, generation);
     }

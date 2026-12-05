@@ -25,6 +25,28 @@ public class SpeechModeResolver {
      * @return 解析结果
      */
     public Resolved resolve(String requested) {
+        return withoutAzureSpeech(resolveRequested(requested));
+    }
+
+    /**
+     * 设置页应预选的模式。与 {@link #resolve(String)} 对空请求的结果一致。
+     *
+     * @return 生效的默认模式
+     */
+    public SpeechMode pageDefault() {
+        return resolve(null).effective();
+    }
+
+    /**
+     * Azure Speech 的 key 和 region 是否都已配置。
+     *
+     * @return 配置完整返回 true
+     */
+    public boolean b1Available() {
+        return speechConfigured();
+    }
+
+    private Resolved resolveRequested(String requested) {
         SpeechMode defaultMode = properties.speech().defaultMode();
         if (requested == null || requested.isBlank()) {
             return new Resolved(defaultMode, defaultMode, "server_default");
@@ -38,6 +60,27 @@ public class SpeechModeResolver {
             return new Resolved(parsed, SpeechMode.B1, "fallback");
         }
         return new Resolved(parsed, parsed, "requested");
+    }
+
+    /**
+     * 本地没有 Azure Speech 凭据、并且 B2 开着时，不把生效模式留在 B1。
+     * 原因用 server_default：fallback 在页面上表示已经改走 B1。
+     */
+    private Resolved withoutAzureSpeech(Resolved resolved) {
+        if (resolved.effective() == SpeechMode.B1 && !speechConfigured() && properties.speech().b2Enabled()) {
+            return new Resolved(resolved.requested(), SpeechMode.B2, "server_default");
+        }
+        return resolved;
+    }
+
+    private boolean speechConfigured() {
+        InterviewProperties.Azure azure = properties.azure();
+        InterviewProperties.Azure.Speech speech = azure == null ? null : azure.speech();
+        return speech != null && notBlank(speech.key()) && notBlank(speech.region());
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
     }
 
     private static SpeechMode parse(String requested) {

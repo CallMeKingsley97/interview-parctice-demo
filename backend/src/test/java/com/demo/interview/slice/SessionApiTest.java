@@ -40,6 +40,18 @@ class SessionApiTest extends IntegrationTestBase {
     }
 
     @Test
+    void speechOptionsExposeServerDefault() {
+        HttpTestClient.Response response = http().get("/api/v1/interview/speech-options");
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.json().path("defaultMode").asText()).isEqualTo("B1");
+        assertThat(response.json().path("b1Available").asBoolean()).isTrue();
+        assertThat(response.json().path("textModel").path("local").asBoolean()).isTrue();
+        assertThat(response.json().path("textModel").path("remote").asBoolean()).isFalse();
+        assertThat(response.json().path("b2Profile").path("local").isBoolean()).isTrue();
+        assertThat(response.json().path("b2Profile").path("remote").isBoolean()).isTrue();
+    }
+
+    @Test
     void createSessionSchedulesPlanAndBecomesReady() {
         // CR-001 回归：创建后计划必须自动排程并最终离开 GENERATING。
         JsonNode created = createSession();
@@ -74,6 +86,23 @@ class SessionApiTest extends IntegrationTestBase {
         assertThat(view.path("questionCount").asInt()).isEqualTo(10);
         assertThat(view.has("jdText")).isFalse();
         assertThat(view.has("resumeText")).isFalse();
+        assertThat(view.has("planMessage")).isFalse();
+    }
+
+    @Test
+    void getSessionIncludesPlanErrorWhenFailed() {
+        JsonNode created = createSession();
+        String sessionId = created.path("sessionId").asText();
+        waitForPlanReady(sessionId);
+        jdbcTemplate.update("UPDATE interview_session SET plan_status = 'FAILED' WHERE id = ?", sessionId);
+        jdbcTemplate.update(
+                "UPDATE interview_plan SET status = 'FAILED', error_code = 'PLAN_FAILED', error_message = ? WHERE session_id = ?",
+                "Model call timed out (HTTP 504)", sessionId);
+
+        HttpTestClient.Response response = http().get("/api/v1/interview/sessions/" + sessionId);
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.json().path("planStatus").asText()).isEqualTo("FAILED");
+        assertThat(response.json().path("planMessage").asText()).isEqualTo("Model call timed out (HTTP 504)");
     }
 
     @Test
@@ -101,6 +130,36 @@ class SessionApiTest extends IntegrationTestBase {
                  "questionTypes": ["TECHNICAL"], "speechMode": "B3"}""");
         assertThat(response.status()).isEqualTo(400);
         assertThat(response.json().path("error").path("code").asText()).isEqualTo("INVALID_ARGUMENT");
+    }
+
+    @Test
+    void createSessionStoresLocalProfilesAndRejectsUnknownOrUnconfiguredRemote() {
+        JsonNode created = createSession();
+        String snapshot = jdbcTemplate.queryForObject(
+                "SELECT config_snapshot FROM interview_session WHERE id = ?",
+                String.class, created.path("sessionId").asText());
+        JsonNode stored = JSON.readTree(snapshot);
+        assertThat(stored.path("textModel").asText()).isEqualTo("local");
+        assertThat(stored.path("b2Profile").asText()).isEqualTo("local");
+
+        HttpTestClient.Response unknown = http().postJson("/api/v1/interview/sessions", """
+                {"jobTitle": "Data Engineer", "jdText": "Responsibilities\\nBuild pipelines\\nOwn quality",
+                 "questionTypes": ["TECHNICAL"], "textModel": "cloud"}""");
+        assertThat(unknown.status()).isEqualTo(400);
+        assertThat(unknown.json().path("error").path("code").asText()).isEqualTo("INVALID_ARGUMENT");
+
+        HttpTestClient.Response remote = http().postJson("/api/v1/interview/sessions", """
+                {"jobTitle": "Data Engineer", "jdText": "Responsibilities\\nBuild pipelines\\nOwn quality",
+                 "questionTypes": ["TECHNICAL"], "textModel": "remote"}""");
+        assertThat(remote.status()).isEqualTo(400);
+        assertThat(remote.json().path("error").path("code").asText()).isEqualTo("INVALID_ARGUMENT");
+
+        HttpTestClient.Response localB1 = http().postJson("/api/v1/interview/sessions", """
+                {"jobTitle": "Data Engineer", "jdText": "Responsibilities\\nBuild pipelines\\nOwn quality",
+                 "questionTypes": ["TECHNICAL"], "speechMode": "B1", "b2Profile": "local"}""");
+        assertThat(localB1.status()).isEqualTo(400);
+        assertThat(localB1.json().path("error").path("message").asText())
+                .isEqualTo("B1 is not available when the speech line is local");
     }
 
     @Test

@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayOutputStream;
 import java.net.http.WebSocket;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +29,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * RealtimeSpeechChannel B2 通道：Azure Realtime WebSocket，server VAD + 模型转写 + 24k 音频下转 16k。
+ * RealtimeSpeechChannel B2 通道：Realtime WebSocket 负责听写。
+ * Azure 的朗读走 response.instructions；智谱的朗读走 glm-tts HTTP，并把原句写回会话。
  */
 public class RealtimeSpeechChannel implements SpeechChannel {
 
@@ -41,6 +43,10 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     // 需 >= AzureRealtimeWebSocketClient.CONNECT_TIMEOUT：跨区域握手峰值可超 5s。
     private static final long CONNECT_TIMEOUT_SECONDS = 10;
     private static final String REASON_FALLBACK = "fallback";
+    /** 智谱缓冲区收尾静音。面试判答仍用 answer.silenceMs，不共用这段。 */
+    private static final int COMMIT_SILENCE_MS = 500;
+    /** 归一化 RMS 低于此值视为静音。 */
+    private static final double SILENCE_RMS = 0.02;
 
     private final InterviewProperties properties;
     private final JsonCodec jsonCodec;
@@ -48,6 +54,7 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     private final long silenceMs;
     private final Executor ttsExecutor;
     private final AzureRealtimeWebSocketClient client;
+    private final GlmTtsClient glmTts;
     private final Set<String> cancelledTurns = ConcurrentHashMap.newKeySet();
     private final Set<String> endedTurns = ConcurrentHashMap.newKeySet();
 
@@ -65,23 +72,60 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     /** 服务端是否有生成中的 response；无活跃 response 时发 cancel 会被 GA 拒绝并回 error。 */
     private volatile boolean responseActive;
     private volatile SpeechChannel fallbackChannel;
+    /** 没有 Azure Speech 凭据时只报告一次 B2 错误，避免每个实时事件都刷一条。 */
+    private volatile boolean azureFallbackSkipped;
+    /** 智谱已成功写入会话的助手原句，按 speak 顺序。重连时原样再写，不重复追加。 */
+    private final List<String> spokenContext = new ArrayList<>();
+    private final Object contextLock = new Object();
+    /** 正在重连时，这次 close 触发的 onClose 不再当作新的对端挂断。 */
+    private volatile boolean reconnecting;
+    /** 智谱无 Speech 凭据时只重连一次。 */
+    private volatile boolean reconnectAttempted;
+    private volatile boolean peerDropReported;
+    private volatile WebSocket.Listener socketListener;
+    /** speech_started 之后才允许提交；提交成功后要等下一次开口。 */
+    private boolean commitArmed;
+    private int silenceAccumulatedMs;
 
     public RealtimeSpeechChannel(InterviewProperties properties, JsonCodec jsonCodec,
                                  AzureSpeechSdkFactory sdkFactory, long silenceMs, Executor ttsExecutor) {
+        this(properties, jsonCodec, sdkFactory, silenceMs, ttsExecutor,
+                new AzureRealtimeWebSocketClient(properties, jsonCodec),
+                new GlmTtsClient(properties, jsonCodec));
+    }
+
+    /**
+     * 使用这一场选定的 Realtime 地址。本地和远端 B2 由此区分。
+     */
+    public RealtimeSpeechChannel(InterviewProperties properties, JsonCodec jsonCodec,
+                                 AzureSpeechSdkFactory sdkFactory, long silenceMs, Executor ttsExecutor,
+                                 InterviewProperties.Azure.Realtime selected) {
+        this(properties, jsonCodec, sdkFactory, silenceMs, ttsExecutor,
+                new AzureRealtimeWebSocketClient(properties, jsonCodec, selected),
+                new GlmTtsClient(properties, jsonCodec, selected));
+    }
+
+    /**
+     * 测试注入已经替换的 Realtime 客户端和 glm-tts。生产构造仍自己创建这两个依赖。
+     */
+    RealtimeSpeechChannel(InterviewProperties properties, JsonCodec jsonCodec,
+                          AzureSpeechSdkFactory sdkFactory, long silenceMs, Executor ttsExecutor,
+                          AzureRealtimeWebSocketClient client, GlmTtsClient glmTts) {
         this.properties = properties;
         this.jsonCodec = jsonCodec;
         this.sdkFactory = sdkFactory;
         this.silenceMs = silenceMs;
         this.ttsExecutor = ttsExecutor;
-        this.client = new AzureRealtimeWebSocketClient(properties, jsonCodec);
+        this.client = client;
+        this.glmTts = glmTts;
     }
 
     @Override
     public void open(SpeechChannelListener channelListener) {
         this.listener = channelListener;
+        this.socketListener = new Listener();
         try {
-            CompletableFuture<WebSocket> future = client.connect(new Listener());
-            future.get(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            connectSocket();
             sendSessionUpdate();
             this.open = true;
         } catch (SpeechChannelException ex) {
@@ -134,10 +178,13 @@ public class RealtimeSpeechChannel implements SpeechChannel {
                 "voice", "tongtong",
                 "input_audio_format", "pcm16",
                 "output_audio_format", "pcm",
+                "input_audio_transcription", Map.of("enabled", true),
                 "turn_detection", Map.of(
                         "type", "server_vad",
                         "create_response", false,
-                        "interrupt_response", true,
+                        // 念稿走本地 glm-tts，服务端没有正在播放的 response。
+                        // 开着 interrupt 时，开口会去取消一个不存在的任务，回 "no running task found" 并被当成断线。
+                        "interrupt_response", false,
                         "silence_duration_ms", (int) properties.answer().silenceMs()),
                 "beta_fields", Map.of(
                         "chat_mode", "audio",
@@ -173,7 +220,61 @@ public class RealtimeSpeechChannel implements SpeechChannel {
                     "audio", base64));
         } catch (SpeechChannelException ex) {
             degradeToB1("failed to append audio: " + ex.getMessage());
+            return;
         }
+        if (client.usesGlm()) {
+            noteCandidateAudio(pcm16);
+        }
+    }
+
+    /**
+     * 智谱 server VAD 只报开口、不提交缓冲区。开口之后连续静音约 500 毫秒，提交一次。
+     *
+     * @param pcm16 刚上传的 16kHz 帧
+     */
+    private void noteCandidateAudio(byte[] pcm16) {
+        boolean commit = false;
+        synchronized (this) {
+            if (!commitArmed) {
+                return;
+            }
+            if (rms(pcm16) >= SILENCE_RMS) {
+                silenceAccumulatedMs = 0;
+                return;
+            }
+            silenceAccumulatedMs += PcmUtils.FRAME_DURATION_MS;
+            if (silenceAccumulatedMs < COMMIT_SILENCE_MS) {
+                return;
+            }
+            commitArmed = false;
+            silenceAccumulatedMs = 0;
+            commit = true;
+        }
+        try {
+            client.send(Map.of("type", RealtimeProtocol.INPUT_AUDIO_BUFFER_COMMIT));
+            log.info("GLM user audio committed after silence. sessionId={}", sessionId());
+        } catch (RuntimeException ex) {
+            log.warn("GLM audio commit failed. sessionId={}", sessionId(), ex);
+            synchronized (this) {
+                commitArmed = true;
+                silenceAccumulatedMs = COMMIT_SILENCE_MS - PcmUtils.FRAME_DURATION_MS;
+            }
+        }
+    }
+
+    private static double rms(byte[] pcm16) {
+        long sum = 0;
+        int samples = pcm16.length / 2;
+        for (int i = 0; i < samples; i++) {
+            int lo = pcm16[i * 2] & 0xFF;
+            int hi = pcm16[i * 2 + 1];
+            int value = (short) (lo | (hi << 8));
+            sum += (long) value * value;
+        }
+        if (samples == 0) {
+            return 0;
+        }
+        return Math.sqrt(sum / (double) samples) / 32768.0;
     }
 
     @Override
@@ -183,9 +284,45 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             fallback.speak(turnId, text);
             return;
         }
-        if (!open || text == null || text.isBlank()) {
+        if (text == null || text.isBlank()) {
             return;
         }
+        if (client.usesGlm()) {
+            // 出声走 glm-tts。原句另写入 Realtime 会话，不发 response.create。
+            beginSpokenTurn(turnId, text);
+            if (!cancelledTurns.contains(turnId)) {
+                writeAssistantText(text);
+            }
+            try {
+                ttsExecutor.execute(() -> speakWithGlmTts(turnId, text));
+            } catch (RuntimeException ex) {
+                log.warn("GLM TTS task rejected. turnId={}", turnId, ex);
+                reportGlmFailure("GLM TTS task rejected: " + ex.getMessage());
+            }
+            return;
+        }
+        if (!open) {
+            return;
+        }
+        beginSpokenTurn(turnId, text);
+        try {
+            // Azure GA 实测：response.create 引用会话内 assistant 消息不可靠（模型报 "No assistant
+            // message was provided"）；把句子直接嵌进 response.instructions 可稳定逐字朗读。
+            // 句子内的换行压成空格、双引号换成单引号，避免破坏指令边界。
+            String safeText = text.replace('"', '\'').replaceAll("\\s+", " ").trim();
+            Map<String, Object> response = Map.of(
+                    "instructions", "Say exactly the following sentence, adding and changing nothing: \""
+                            + safeText + "\"");
+            client.send(Map.of(
+                    "type", RealtimeProtocol.RESPONSE_CREATE,
+                    "response", response));
+        } catch (SpeechChannelException ex) {
+            log.warn("Failed to send realtime speak commands; degrading. turnId={}", turnId, ex);
+            degradeToB1("failed to speak: " + ex.getMessage());
+        }
+    }
+
+    private void beginSpokenTurn(String turnId, String text) {
         // speak 标志一轮新的 TTS 生命周期；同一 turnId 复播时重置缓冲与结束标记。
         this.currentTurnId = turnId;
         this.lastSpokenTurnId = turnId;
@@ -194,37 +331,88 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         this.audioReceived = false;
         this.speakingTurnActive = true;
         this.endedTurns.remove(turnId);
-        try {
-            if (client.usesGlm()) {
-                // GLM 走 Preview 风格：assistant 消息 + response.create 引用朗读。
-                Map<String, Object> item = Map.of(
-                        "type", "conversation.item.create",
-                        "item", Map.of(
-                                "type", "message",
-                                "role", "assistant",
-                                "content", List.of(Map.of("type", "input_text", "text", text))));
-                client.send(item);
-                client.send(Map.of(
-                        "type", RealtimeProtocol.RESPONSE_CREATE,
-                        "response", Map.of(
-                                "modalities", List.of("audio"),
-                                "instructions", "Read the provided assistant message verbatim. Do not add anything.")));
-            } else {
-                // Azure GA 实测：response.create 引用会话内 assistant 消息不可靠（模型报 "No assistant
-                // message was provided"）；把句子直接嵌进 response.instructions 可稳定逐字朗读。
-                // 句子内的换行压成空格、双引号换成单引号，避免破坏指令边界。
-                String safeText = text.replace('"', '\'').replaceAll("\\s+", " ").trim();
-                Map<String, Object> response = Map.of(
-                        "instructions", "Say exactly the following sentence, adding and changing nothing: \""
-                                + safeText + "\"");
-                client.send(Map.of(
-                        "type", RealtimeProtocol.RESPONSE_CREATE,
-                        "response", response));
+    }
+
+    /**
+     * 把定稿写入智谱会话。连接没开或发送失败只记日志，朗读继续，不降级。
+     *
+     * @param text 后端定稿原句
+     */
+    private void writeAssistantText(String text) {
+        synchronized (contextLock) {
+            if (!client.isOpen()) {
+                log.warn("GLM assistant text not written because realtime is closed.");
+                return;
             }
-        } catch (SpeechChannelException ex) {
-            log.warn("Failed to send realtime speak commands; degrading. turnId={}", turnId, ex);
-            degradeToB1("failed to speak: " + ex.getMessage());
+            try {
+                client.send(assistantItem(text));
+                spokenContext.add(text);
+            } catch (RuntimeException ex) {
+                log.warn("GLM assistant text was not written.", ex);
+            }
         }
+    }
+
+    /**
+     * 智谱 conversation.item.create。内容类型是 text，不跟随 response.create。
+     *
+     * @param text 助手原文
+     * @return 客户端事件
+     */
+    static Map<String, Object> assistantItem(String text) {
+        return Map.of(
+                "type", RealtimeProtocol.CONVERSATION_ITEM_CREATE,
+                "item", Map.of(
+                        "object", "realtime.item",
+                        "type", "message",
+                        "role", "assistant",
+                        "status", "completed",
+                        "content", List.of(Map.of("type", "text", "text", text))));
+    }
+
+    private void connectSocket() throws Exception {
+        client.connect(socketListener).get(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    private void speakWithGlmTts(String turnId, String text) {
+        try {
+            if (cancelledTurns.contains(turnId) || endedTurns.contains(turnId)) {
+                emitEnd(turnId, true);
+                return;
+            }
+            byte[] pcm24 = glmTts.synthesize(text);
+            if (cancelledTurns.contains(turnId) || endedTurns.contains(turnId)) {
+                emitEnd(turnId, true);
+                return;
+            }
+            byte[] pcm16 = PcmUtils.resample24kTo16k(pcm24);
+            List<byte[]> chunks = PcmUtils.chunk(pcm16, PcmUtils.CHUNK_BYTES);
+            SpeechChannelListener current = this.listener;
+            if (current == null) {
+                return;
+            }
+            current.onTtsBegin(turnId, chunks.size());
+            int seq = 0;
+            for (byte[] chunk : chunks) {
+                if (cancelledTurns.contains(turnId) || endedTurns.contains(turnId)) {
+                    emitEnd(turnId, true);
+                    return;
+                }
+                current.onTtsChunk(turnId, seq++, chunk);
+            }
+            emitEnd(turnId, false);
+        } catch (RuntimeException ex) {
+            log.warn("GLM TTS failed. turnId={}", turnId, ex);
+            reportGlmFailure("GLM speech synthesis failed: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * 没有 Azure Speech 可降级时，把合成失败交给编排器继续后面的回合，不把会话打成 FAILED。
+     */
+    private void reportGlmFailure(String message) {
+        this.speakingTurnActive = false;
+        notifyError(new SpeechError(SpeechError.SPEECH_SYNTHESIS_FAILED, message, false, true));
     }
 
     @Override
@@ -238,9 +426,9 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             return;
         }
         try {
-            // GA 下无活跃 response 时发 response.cancel 会回 error 事件（此前会误触发整场降级）；
-            // Azure 只在服务端生成中时取消（responseActive 精确跟踪）。GLM 无此限制，保持原样。
-            if (client.isOpen() && (client.usesGlm() || responseActive)) {
+            // GA 下无活跃 response 时发 response.cancel 会回 error 事件。
+            // 智谱的 server VAD 自己托管打断；这里再发 cancel 会赶在音频提交之前，转写不会回来。
+            if (!client.usesGlm() && client.isOpen() && responseActive) {
                 client.send(Map.of("type", RealtimeProtocol.RESPONSE_CANCEL));
             }
         } catch (Exception ignored) {
@@ -261,36 +449,53 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         }
         log.debug("Realtime event received. type={}", type);
         switch (type) {
-            case RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STARTED -> notifySpeechStarted();
+            case RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STARTED -> onSpeechStarted();
+            case RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STOPPED ->
+                    log.debug("User speech stopped. sessionId={}", sessionId());
+            case RealtimeProtocol.INPUT_AUDIO_BUFFER_COMMITTED ->
+                    log.debug("User audio committed. sessionId={}", sessionId());
             case RealtimeProtocol.TRANSCRIPTION_COMPLETED -> {
                 String transcript = RealtimeProtocol.transcript(event);
                 if (transcript != null && !transcript.isBlank()) {
                     listener.onFinalTranscript(transcript, TranscriptSource.B2_REALTIME_MODEL);
                 }
             }
+            case RealtimeProtocol.TRANSCRIPTION_FAILED ->
+                    log.warn("Input audio transcription failed. message={}", RealtimeProtocol.errorMessage(event));
             case RealtimeProtocol.RESPONSE_CREATED -> responseActive = true;
-            case RealtimeProtocol.RESPONSE_AUDIO_DELTA, RealtimeProtocol.RESPONSE_AUDIO_DELTA_LEGACY ->
+            case RealtimeProtocol.RESPONSE_AUDIO_DELTA, RealtimeProtocol.RESPONSE_AUDIO_DELTA_LEGACY -> {
+                // 智谱这一轮的声音只来自 glm-tts，模型自己的音频不进入播放缓冲。
+                if (!client.usesGlm()) {
                     appendAudio(RealtimeProtocol.delta(event));
+                }
+            }
             case RealtimeProtocol.RESPONSE_AUDIO_DONE, RealtimeProtocol.RESPONSE_AUDIO_DONE_LEGACY -> {
-                // audio bytes are flushed on response.done, which carries the turn completion
+                // Azure 的音频在 response.done 时整段送出。智谱不使用这段音频。
             }
             case RealtimeProtocol.RESPONSE_DONE -> {
                 responseActive = false;
-                handleResponseDone(event);
+                if (!client.usesGlm()) {
+                    handleResponseDone(event);
+                }
             }
+            case RealtimeProtocol.CALL_HANGUP -> onPeerDrop(RealtimeProtocol.CALL_HANGUP);
             case RealtimeProtocol.ERROR -> {
                 String message = RealtimeProtocol.errorMessage(event);
-                if (message != null && message.startsWith("Cancellation failed")) {
-                    // 竞态收尾：cancel 到达时 response 恰好已结束。本轮已按取消处理，
-                    // 会话健康，不降级（GA 对无活跃 response 的 cancel 会回此错误）。
+                if (message != null && (message.startsWith("Cancellation failed")
+                        || message.contains("no running task found"))) {
+                    // 没有正在播放的 response 时，开口或 cancel 都会回这类错误。连接仍然可用。
                     responseActive = false;
-                    log.debug("Benign cancellation race ignored. message={}", message);
+                    log.debug("Benign idle-response error ignored. message={}", message);
                     return;
                 }
                 // Do not surface the error to the orchestrator when B1 can take over silently:
                 // a non-fatal error makes the orchestrator resume the pending post-speech action early.
                 log.warn("Realtime error event. message={}", message);
-                degradeToB1("realtime error event");
+                if (client.usesGlm()) {
+                    onPeerDrop("realtime error event");
+                } else {
+                    degradeToB1("realtime error event");
+                }
             }
             default -> log.debug("Ignoring unknown realtime event. type={}", type);
         }
@@ -382,6 +587,29 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         }
     }
 
+    private void onSpeechStarted() {
+        if (client.usesGlm()) {
+            // 只停本地 glm-tts。不向智谱发 response.cancel，否则这一轮音频不会被提交。
+            cancelLocalPlayback(this.currentTurnId);
+            synchronized (this) {
+                commitArmed = true;
+                silenceAccumulatedMs = 0;
+            }
+        }
+        notifySpeechStarted();
+    }
+
+    private void cancelLocalPlayback(String turnId) {
+        if (turnId == null || endedTurns.contains(turnId) || !cancelledTurns.add(turnId)) {
+            return;
+        }
+        emitEnd(turnId, true);
+    }
+
+    private String sessionId() {
+        return context == null ? null : context.sessionId();
+    }
+
     private void notifySpeechStarted() {
         SpeechChannelListener current = this.listener;
         if (current != null) {
@@ -429,6 +657,10 @@ public class RealtimeSpeechChannel implements SpeechChannel {
      * @param cause 触发原因，仅用于日志
      */
     private void degradeToB1(String cause) {
+        if (!sdkFactory.isConfigured()) {
+            skipAzureFallback(cause);
+            return;
+        }
         synchronized (this) {
             if (degraded || closed) {
                 return;
@@ -469,6 +701,121 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     }
 
     /**
+     * 本地没有 Azure Speech 凭据。关掉失效的 Realtime 连接，报告原来的 B2 原因。
+     * 不调用 fail()，会话留在进行中；之后的念稿仍走 glm-tts。
+     */
+    private void skipAzureFallback(String cause) {
+        boolean first;
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            first = !azureFallbackSkipped;
+            azureFallbackSkipped = true;
+            speakingTurnActive = false;
+        }
+        closeQuietly();
+        if (!first) {
+            return;
+        }
+        log.warn("B2 error stays on GLM TTS because Azure Speech is not configured. reason={}", cause);
+        notifyError(new SpeechError(SpeechError.SPEECH_CHANNEL_UNAVAILABLE, cause, false, true));
+    }
+
+    /**
+     * 对端挂断。智谱只重连这一条 Realtime，不读 Azure Speech，也不降到 B1。
+     * Azure 主机仍降到 B1。正在播放的 glm-tts 不重来。
+     *
+     * @param cause 挂断原因
+     */
+    private void onPeerDrop(String cause) {
+        boolean reconnect = false;
+        boolean report = false;
+        boolean degrade = false;
+        synchronized (this) {
+            if (closed || degraded || reconnecting) {
+                return;
+            }
+            if (!client.usesGlm()) {
+                degrade = true;
+            } else if (reconnectAttempted) {
+                report = true;
+            } else {
+                reconnectAttempted = true;
+                reconnecting = true;
+                reconnect = true;
+                this.open = false;
+            }
+        }
+        if (reconnect) {
+            reconnectGlm(cause);
+            return;
+        }
+        if (report) {
+            reportPeerDropOnce(cause);
+            return;
+        }
+        if (degrade) {
+            degradeToB1(cause);
+        }
+    }
+
+    private void reconnectGlm(String cause) {
+        log.warn("GLM realtime dropped; reconnecting once. reason={}", cause);
+        synchronized (this) {
+            commitArmed = false;
+            silenceAccumulatedMs = 0;
+        }
+        closeQuietly();
+        int restored = 0;
+        try {
+            connectSocket();
+            sendGlmSessionUpdate();
+            restored = rewriteSpokenContext();
+            this.open = true;
+            log.info("GLM realtime reconnected. sessionId={}, restoredItems={}",
+                    context == null ? null : context.sessionId(), restored);
+        } catch (Exception ex) {
+            this.open = false;
+            log.warn("GLM realtime reconnect failed. reason={}", ex.getMessage());
+            reportPeerDropOnce(cause);
+        } finally {
+            this.reconnecting = false;
+        }
+    }
+
+    private int rewriteSpokenContext() {
+        synchronized (contextLock) {
+            for (String text : spokenContext) {
+                client.send(assistantItem(text));
+            }
+            return spokenContext.size();
+        }
+    }
+
+    /**
+     * 重连失败或第二次挂断。只报一次非致命错误，不打开 Azure SDK。
+     *
+     * @param cause 挂断原因
+     */
+    private void reportPeerDropOnce(String cause) {
+        boolean first;
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            first = !peerDropReported;
+            peerDropReported = true;
+            this.open = false;
+        }
+        if (!first) {
+            return;
+        }
+        log.warn("GLM realtime stayed disconnected. reason={}", cause);
+        notifyError(new SpeechError(SpeechError.SPEECH_CHANNEL_UNAVAILABLE, cause, false, true));
+    }
+
+    /**
      * Listener 把 JDK WebSocket 文本帧聚合为 JSON 事件并分派。
      */
     private final class Listener implements WebSocket.Listener {
@@ -494,18 +841,24 @@ public class RealtimeSpeechChannel implements SpeechChannel {
 
         @Override
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            if (!client.owns(webSocket)) {
+                return CompletableFuture.completedFuture(null);
+            }
             open = false;
-            if (!closed) {
-                degradeToB1("websocket closed: " + reason);
+            if (!closed && !reconnecting) {
+                onPeerDrop("websocket closed: " + reason);
             }
             return CompletableFuture.completedFuture(null);
         }
 
         @Override
         public void onError(WebSocket webSocket, Throwable error) {
+            if (!client.owns(webSocket)) {
+                return;
+            }
             open = false;
-            if (!closed) {
-                degradeToB1("websocket error: " + error.getMessage());
+            if (!closed && !reconnecting) {
+                onPeerDrop("websocket error: " + error.getMessage());
             }
         }
 

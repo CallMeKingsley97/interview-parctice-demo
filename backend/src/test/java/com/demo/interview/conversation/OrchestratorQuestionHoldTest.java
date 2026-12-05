@@ -191,6 +191,26 @@ class OrchestratorQuestionHoldTest {
     }
 
     @Test
+    void finalTranscriptIsShownBeforeTheSilenceCommit() {
+        String sessionId = "ses_live";
+        startSession(sessionId);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I led the migration", TranscriptSource.B2_REALTIME_MODEL);
+
+        List<ServerEvent> live = captured(sessionId).stream()
+                .filter(event -> "USER_TRANSCRIPT".equals(event.type()))
+                .filter(event -> event.payload() instanceof EventPayloads.UserTranscript transcript
+                        && !transcript.finalText())
+                .toList();
+        assertThat(live).isNotEmpty();
+        assertThat(((EventPayloads.UserTranscript) live.get(live.size() - 1).payload()).text())
+                .isEqualTo("I led the migration");
+        verify(turnProcessor, never()).processFinal(anyString(), anyString(), anyInt(), anyString(), any());
+    }
+
+    @Test
     void lateCopyOfThePreviousAnswerIsLeftOutOfTheNextOne() {
         String sessionId = "ses_seal";
         when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))

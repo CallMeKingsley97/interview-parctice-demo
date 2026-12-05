@@ -10,9 +10,15 @@ public final class RealtimeProtocol {
 
     public static final String SESSION_UPDATE = "session.update";
     public static final String INPUT_AUDIO_BUFFER_APPEND = "input_audio_buffer.append";
+    /** 客户端提交当前音频缓冲区。智谱 server VAD 不收尾时由本地静音触发。 */
+    public static final String INPUT_AUDIO_BUFFER_COMMIT = "input_audio_buffer.commit";
     public static final String INPUT_AUDIO_BUFFER_SPEECH_STARTED = "input_audio_buffer.speech_started";
+    public static final String INPUT_AUDIO_BUFFER_SPEECH_STOPPED = "input_audio_buffer.speech_stopped";
+    public static final String INPUT_AUDIO_BUFFER_COMMITTED = "input_audio_buffer.committed";
     public static final String TRANSCRIPTION_COMPLETED =
             "conversation.item.input_audio_transcription.completed";
+    public static final String TRANSCRIPTION_FAILED =
+            "conversation.item.input_audio_transcription.failed";
     // Azure GA 协议事件名（Preview 的 response.audio.delta 系列已在 2026-04-30 废弃）；
     // GLM 仍用 Preview 风格事件名，两套都接受。
     public static final String RESPONSE_AUDIO_DELTA = "response.output_audio.delta";
@@ -24,18 +30,26 @@ public final class RealtimeProtocol {
     public static final String RESPONSE_CANCEL = "response.cancel";
     public static final String RESPONSE_DONE = "response.done";
     public static final String ERROR = "error";
+    /** 智谱在通话结束时下发，随后 WebSocket 关闭。 */
+    public static final String CALL_HANGUP = "call.hangup";
+    public static final String CONVERSATION_ITEM_CREATE = "conversation.item.create";
 
     private static final Set<String> KNOWN = Set.of(
             SESSION_UPDATE,
             INPUT_AUDIO_BUFFER_SPEECH_STARTED,
+            INPUT_AUDIO_BUFFER_SPEECH_STOPPED,
+            INPUT_AUDIO_BUFFER_COMMITTED,
             TRANSCRIPTION_COMPLETED,
+            TRANSCRIPTION_FAILED,
             RESPONSE_AUDIO_DELTA,
             RESPONSE_AUDIO_DONE,
             RESPONSE_AUDIO_DELTA_LEGACY,
             RESPONSE_AUDIO_DONE_LEGACY,
             RESPONSE_CANCEL,
             RESPONSE_DONE,
-            ERROR);
+            ERROR,
+            CALL_HANGUP,
+            CONVERSATION_ITEM_CREATE);
 
     private RealtimeProtocol() {
     }

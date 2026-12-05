@@ -1,5 +1,7 @@
 package com.demo.interview.session.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.OffsetDateTime;
 
 /**
@@ -16,9 +18,11 @@ import java.time.OffsetDateTime;
  * @param questionCount    主问题数
  * @param createdAt        创建时间
  * @param updatedAt        更新时间
+ * @param planMessage      计划失败或岗位无效时的错误说明，其余状态省略
  */
 public record SessionViewResponse(String sessionId, String jobTitle, String company,
                                   String sessionStatus, String planStatus, String reportStatus,
                                   String speechMode, String speechModeReason, int questionCount,
-                                  OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+                                  OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                                  @JsonInclude(JsonInclude.Include.NON_NULL) String planMessage) {
 }

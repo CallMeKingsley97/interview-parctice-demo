@@ -144,6 +144,16 @@ class SessionLifecycleIdempotencyTest {
     }
 
     @Test
+    void endFromFailedMovesToEndingAndGeneratesReport() {
+        String sessionId = insertReadySession("FAILED");
+        var response = sessionService.end(sessionId);
+        assertThat(response.sessionStatus()).isEqualTo("ENDING");
+        assertThat(response.reportStatus()).isEqualTo("GENERATING");
+        assertThat(sessionStatusOf(sessionId)).isEqualTo("ENDING");
+        assertThat(reportStatusOf(sessionId)).isEqualTo("GENERATING");
+    }
+
+    @Test
     void markEndingIsIdempotent() {
         String sessionId = insertReadySession("IN_PROGRESS");
         sessionService.markEnding(sessionId);

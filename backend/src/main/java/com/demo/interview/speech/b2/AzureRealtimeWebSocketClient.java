@@ -26,11 +26,21 @@ public class AzureRealtimeWebSocketClient {
     private final InterviewProperties properties;
     private final JsonCodec jsonCodec;
     private final HttpClient httpClient;
+    private final InterviewProperties.Azure.Realtime selected;
     private volatile WebSocket webSocket;
 
     public AzureRealtimeWebSocketClient(InterviewProperties properties, JsonCodec jsonCodec) {
+        this(properties, jsonCodec, null);
+    }
+
+    /**
+     * @param selected 这一场的 Realtime 配置；为空时读全局本地配置
+     */
+    public AzureRealtimeWebSocketClient(InterviewProperties properties, JsonCodec jsonCodec,
+                                        InterviewProperties.Azure.Realtime selected) {
         this.properties = properties;
         this.jsonCodec = jsonCodec;
+        this.selected = selected;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(CONNECT_TIMEOUT)
                 .build();
@@ -43,8 +53,7 @@ public class AzureRealtimeWebSocketClient {
      * @return 连接完成 future
      */
     public CompletableFuture<WebSocket> connect(WebSocket.Listener listener) {
-        InterviewProperties.Azure azure = properties.azure();
-        InterviewProperties.Azure.Realtime realtime = azure == null ? null : azure.realtime();
+        InterviewProperties.Azure.Realtime realtime = realtime();
         if (realtime == null || isBlank(realtime.endpoint()) || isBlank(realtime.apiKey())) {
             return CompletableFuture.failedFuture(unavailable("Azure Realtime is not configured"));
         }
@@ -108,13 +117,22 @@ public class AzureRealtimeWebSocketClient {
     }
 
     /**
+     * 这个套接字是否仍是当前连接。关闭或重连后，旧套接字的 onClose 不再属于当前会话。
+     *
+     * @param socket 事件来自的套接字
+     * @return 仍是当前连接时返回 true
+     */
+    public boolean owns(WebSocket socket) {
+        return socket != null && socket == this.webSocket;
+    }
+
+    /**
      * 当前配置的 Realtime 地址是否指向智谱 GLM。
      *
      * @return 主机为 bigmodel.cn 时返回 true
      */
     public boolean usesGlm() {
-        InterviewProperties.Azure azure = properties.azure();
-        InterviewProperties.Azure.Realtime realtime = azure == null ? null : azure.realtime();
+        InterviewProperties.Azure.Realtime realtime = realtime();
         return realtime != null && isGlmHost(realtime.endpoint());
     }
 
@@ -124,12 +142,19 @@ public class AzureRealtimeWebSocketClient {
      * @return 模型名，未配置时用 glm-realtime-flash
      */
     public String glmModel() {
-        InterviewProperties.Azure azure = properties.azure();
-        InterviewProperties.Azure.Realtime realtime = azure == null ? null : azure.realtime();
+        InterviewProperties.Azure.Realtime realtime = realtime();
         if (realtime == null || isBlank(realtime.deployment())) {
             return "glm-realtime-flash";
         }
         return realtime.deployment();
+    }
+
+    private InterviewProperties.Azure.Realtime realtime() {
+        if (selected != null) {
+            return selected;
+        }
+        InterviewProperties.Azure azure = properties.azure();
+        return azure == null ? null : azure.realtime();
     }
 
     private URI buildUri(InterviewProperties.Azure.Realtime realtime) {
@@ -191,6 +216,16 @@ public class AzureRealtimeWebSocketClient {
     private SpeechChannelException unavailable(String message) {
         return new SpeechChannelException(new SpeechError(
                 SpeechError.SPEECH_CHANNEL_UNAVAILABLE, message, true, true));
+    }
+
+    /**
+     * 端点主机是否为智谱。工厂用它避免在建连失败时改开 Azure Speech。
+     *
+     * @param endpoint Realtime 地址
+     * @return 主机为 bigmodel.cn 时返回 true
+     */
+    public static boolean isGlmEndpoint(String endpoint) {
+        return isGlmHost(endpoint);
     }
 
     private static boolean isGlmHost(String endpoint) {

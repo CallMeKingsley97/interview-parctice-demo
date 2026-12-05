@@ -2,12 +2,14 @@ package com.demo.interview.plan.service;
 
 import com.demo.interview.agent.AgentClient;
 import com.demo.interview.agent.AgentDtos;
+import com.demo.interview.common.config.ModelProfiles;
 import com.demo.interview.common.error.ApiException;
 import com.demo.interview.common.error.ErrorCode;
 import com.demo.interview.common.event.PlanStatusChangedEvent;
 import com.demo.interview.common.json.JsonCodec;
 import com.demo.interview.common.type.PlanStatus;
 import com.demo.interview.common.type.QuestionType;
+import com.demo.interview.common.type.SessionStatus;
 import com.demo.interview.plan.domain.PlanEntity;
 import com.demo.interview.plan.domain.PlanSlotEntity;
 import com.demo.interview.plan.domain.PlanSlotView;
@@ -73,6 +75,9 @@ public class PlanService {
      */
     public void retry(String sessionId) {
         SessionEntity session = requireSession(sessionId);
+        if (SessionStatus.ABORTED.name().equals(session.getSessionStatus())) {
+            throw new ApiException(ErrorCode.SESSION_NOT_ACTIVE, "Session has ended");
+        }
         String planStatus = session.getPlanStatus();
         if (PlanStatus.INVALID_JOB.name().equals(planStatus)) {
             throw new ApiException(ErrorCode.INVALID_JOB, "The job description is not usable");
@@ -208,7 +213,7 @@ public class PlanService {
                 List.of(new AgentDtos.SlotInput(nextNo, type, focus, competency)));
         AgentDtos.PlanResponse response;
         try {
-            response = agentClient.plan(request);
+            response = agentClient.plan(request, ModelProfiles.textModel(session.getConfigSnapshot()));
         } catch (RuntimeException ex) {
             log.warn("Continuation plan failed. sessionId={}", sessionId, ex);
             return null;
@@ -277,6 +282,11 @@ public class PlanService {
      */
     public boolean applyPlan(String sessionId, PlanEntity plan, AgentDtos.PlanRequest request,
                              AgentDtos.PlanResponse response) {
+        SessionEntity current = sessionMapper.findById(sessionId);
+        if (current == null || !SessionStatus.CREATED.name().equals(current.getSessionStatus())) {
+            log.info("Plan apply skipped, session is not CREATED, sessionId={}", sessionId);
+            return false;
+        }
         int count = request.slots() == null ? 0 : request.slots().size();
         List<PlanSlotView> expected = buildFixedSlots(toTypes(request), count);
         PlanValidator.ValidationResult validation = planValidator.validate(response, expected, request.resumeText());

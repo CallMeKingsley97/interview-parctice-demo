@@ -8,6 +8,7 @@ import { selfIntro } from "../../features/interview/selfIntro";
 import { useCamera } from "../../features/camera/useCamera";
 import { useLocale } from "../../i18n/locale";
 import type { MessageKey } from "../../i18n/messages";
+import { formatLatencySeconds, latencyTone, type LatencyKind } from "../../state/latency";
 import { phaseCopy } from "../../state/reduce";
 import { useSession } from "../../state/session";
 
@@ -25,6 +26,12 @@ const STAGE_NOTE: Record<string, MessageKey> = {
 
 function stageClass(hasCue: boolean, hasIntro: boolean) {
   return ["stage-main", hasCue ? "has-cue" : "", hasIntro ? "has-intro" : ""].filter(Boolean).join(" ");
+}
+
+function LatencyChip({ kind, label, ms, unit }: { kind: LatencyKind; label: string; ms: number | null; unit: string }) {
+  if (ms == null) return null;
+  const seconds = formatLatencySeconds(ms);
+  return <span className={`latency-read latency-${latencyTone(kind, ms)}`} aria-label={`${label} ${seconds} ${unit}`}>{label} {seconds} {unit}</span>;
 }
 
 function formatClock(ms: number) {
@@ -138,6 +145,13 @@ export function InterviewScreen() {
               <span>{left == null ? "" : formatClock(left)}</span>
             </div>
           </div>
+          {(state.captionLatencyMs != null || state.replyLatencyMs != null || state.previousCaptionLatencyMs != null) && (
+            <div className="latency-row">
+              <LatencyChip kind="caption" label={t("captionLatency")} ms={state.captionLatencyMs} unit={locale === "zh" ? "秒" : "s"} />
+              <LatencyChip kind="reply" label={t("replyLatency")} ms={state.replyLatencyMs} unit={locale === "zh" ? "秒" : "s"} />
+              <LatencyChip kind="caption" label={t("priorCaption")} ms={state.previousCaptionLatencyMs} unit={locale === "zh" ? "秒" : "s"} />
+            </div>
+          )}
           <div className="interview-progress">
             <div className="progress-top">
               <p className="progress-stage">{progressTitle}</p>

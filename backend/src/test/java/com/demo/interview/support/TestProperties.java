@@ -22,7 +22,7 @@ public final class TestProperties {
                 new InterviewProperties.Document(5242880, 20000),
                 new InterviewProperties.Speech(SpeechMode.B1, true, true, 8, 16, 128),
                 new InterviewProperties.Report(1, 4, 8, 32),
-                new InterviewProperties.Session(900000, 90000),
+                new InterviewProperties.Session(900000, 90000, 5000),
                 new InterviewProperties.Camera(List.of(5, 10, 15), 2097152),
                 new InterviewProperties.Ticket(300),
                 new InterviewProperties.Capacity(128, 25, 50),
@@ -32,15 +32,31 @@ public final class TestProperties {
                         12000, 15000, 25000, 1, 64, ""),
                 new InterviewProperties.Azure(
                         new InterviewProperties.Azure.Speech("", ""),
+                        new InterviewProperties.Azure.Realtime("", "", "", ""),
                         new InterviewProperties.Azure.Realtime("", "", "", "")),
                 "");
     }
 
     /**
+     * 覆盖 Azure 配置。
+     *
+     * @param defaults 基准值
+     * @param azure    新 Azure 配置
+     * @return 新属性
+     */
+    public static InterviewProperties withAzure(InterviewProperties defaults,
+                                                InterviewProperties.Azure azure) {
+        return new InterviewProperties(defaults.plan(), defaults.answer(), defaults.document(),
+                defaults.speech(), defaults.report(), defaults.session(), defaults.camera(),
+                defaults.ticket(), defaults.capacity(), defaults.conversation(), defaults.ws(),
+                defaults.agent(), azure, defaults.publicBaseUrl());
+    }
+
+    /**
      * 覆盖语音配置。
      *
-     * @param defaults    基准值
-     * @param speech      新语音配置
+     * @param defaults 基准值
+     * @param speech   新语音配置
      * @return 新属性
      */
     public static InterviewProperties withSpeech(InterviewProperties defaults,

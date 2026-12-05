@@ -1,5 +1,7 @@
 from fastapi.testclient import TestClient
 
+from app.api.deps import choose_llm
+
 from app.errors import InvalidModelOutput
 from tests.examples import (
     CLARIFY_REQUEST,
@@ -19,6 +21,22 @@ from tests.examples import (
     SNAPSHOT_REQUEST,
     SNAPSHOT_RESPONSE,
 )
+
+
+def test_choose_llm_uses_remote_only_for_that_profile() -> None:
+    local = object()
+    remote = object()
+    assert choose_llm(None, local, remote) is local
+    assert choose_llm("local", local, remote) is local
+    assert choose_llm(" remote ", local, remote) is remote
+
+
+def test_model_options_reports_both_profiles(client: TestClient) -> None:
+    response = client.get("/internal/v1/model-options")
+    assert response.status_code == 200
+    body = response.json()
+    assert isinstance(body["local"], bool)
+    assert isinstance(body["remote"], bool)
 
 
 def test_health(client: TestClient) -> None:

@@ -1,10 +1,12 @@
 package com.demo.interview.speech;
 
 import com.demo.interview.common.config.InterviewProperties;
+import com.demo.interview.common.config.ModelProfiles;
 import com.demo.interview.common.json.JsonCodec;
 import com.demo.interview.common.type.SpeechMode;
 import com.demo.interview.speech.b1.AzureSpeechSdkFactory;
 import com.demo.interview.speech.b1.PipelineSpeechChannel;
+import com.demo.interview.speech.b2.AzureRealtimeWebSocketClient;
 import com.demo.interview.speech.b2.RealtimeSpeechChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,25 +59,50 @@ public class SpeechChannelFactory {
                 // B2 开关关闭：会话保持同一 session/slot/turn，降级到 B1。
                 return openB1(context, listener, SpeechMode.B1, REASON_FALLBACK);
             }
+            InterviewProperties.Azure.Realtime selected = realtimeFor(context.b2Profile());
+            boolean glm = selected != null && AzureRealtimeWebSocketClient.isGlmEndpoint(selected.endpoint());
             RealtimeSpeechChannel realtime = null;
             try {
                 realtime = new RealtimeSpeechChannel(properties, jsonCodec,
-                        sdkFactory, properties.answer().silenceMs(), ttsExecutor);
+                        sdkFactory, properties.answer().silenceMs(), ttsExecutor, selected);
                 realtime.setContext(context);
                 realtime.open(listener);
                 return new SpeechChannelSession(realtime, SpeechMode.B2, reason);
             } catch (RuntimeException ex) {
+                if (realtime != null) {
+                    closeQuietly(realtime);
+                }
+                if (glm || !sdkFactory.isConfigured()) {
+                    // 智谱是独立方案，建连失败不改开 Azure Speech。没有 Speech 凭据时 Azure 主机同样不能降级。
+                    log.warn("B2 channel open failed. sessionId={}, glm={}, error={}",
+                            context.sessionId(), glm, ex.getMessage());
+                    if (ex instanceof SpeechChannelException speechEx) {
+                        throw speechEx;
+                    }
+                    throw new SpeechChannelException(new SpeechError(
+                            SpeechError.SPEECH_CHANNEL_UNAVAILABLE,
+                            ex.getMessage() == null ? "Failed to open B2 realtime channel" : ex.getMessage(),
+                            true, true), ex);
+                }
                 // B2 failed: keep session/slot/turn/transcript and fall back to B1.
                 // 记录原因，否则降级只在页面可见、日志里无从定位。
                 log.warn("B2 channel open failed; falling back to B1. sessionId={}, error={}",
                         context.sessionId(), ex.getMessage());
-                if (realtime != null) {
-                    closeQuietly(realtime);
-                }
                 return openB1(context, listener, SpeechMode.B1, REASON_FALLBACK);
             }
         }
         return openB1(context, listener, effective, reason);
+    }
+
+    private InterviewProperties.Azure.Realtime realtimeFor(String profile) {
+        InterviewProperties.Azure azure = properties.azure();
+        if (azure == null) {
+            return null;
+        }
+        if (ModelProfiles.REMOTE.equals(profile)) {
+            return azure.realtimeRemote();
+        }
+        return azure.realtime();
     }
 
     private SpeechMode defaultMode() {

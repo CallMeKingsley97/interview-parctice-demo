@@ -11,8 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.api.routes import dialogue, health, plan, report, summary
-from app.config import get_settings
+from app.api.routes import dialogue, health, models, plan, report, summary
+from app.config import get_remote_settings, get_settings
 from app.context import request_id_var
 from app.errors import AgentFailure, error_response, validation_locations
 from app.llm.client import ChatCompletionClient
@@ -48,12 +48,11 @@ class RequestIdMiddleware:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    remote = get_remote_settings()
     http = httpx.AsyncClient(timeout=httpx.Timeout(settings.llm_timeout_for("score")))
-    app.state.llm = ChatCompletionClient(
-        settings,
-        http,
-        asyncio.Semaphore(settings.llm_max_concurrency),
-    )
+    limit = asyncio.Semaphore(settings.llm_max_concurrency)
+    app.state.llm = ChatCompletionClient(settings, http, limit)
+    app.state.llm_remote = ChatCompletionClient(remote, http, limit)
     try:
         yield
     finally:
@@ -64,6 +63,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Interview Agent", lifespan=lifespan)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(health.router)
+    app.include_router(models.router)
     app.include_router(plan.router)
     app.include_router(dialogue.router)
     app.include_router(summary.router)

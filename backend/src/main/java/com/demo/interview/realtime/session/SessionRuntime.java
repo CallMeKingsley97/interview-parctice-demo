@@ -53,6 +53,7 @@ public final class SessionRuntime {
     private volatile SpeechMode requestedMode;
     private volatile SpeechMode effectiveMode;
     private volatile String speechModeReason;
+    private volatile String textModel = "local";
     private volatile String language;
     private volatile String jobTitle;
     private volatile String candidateBrief;
@@ -388,6 +389,14 @@ public final class SessionRuntime {
         this.speechModeReason = speechModeReason;
     }
 
+    public String getTextModel() {
+        return textModel == null || textModel.isBlank() ? "local" : textModel;
+    }
+
+    public void setTextModel(String textModel) {
+        this.textModel = textModel;
+    }
+
     public String getLanguage() {
         return language;
     }
@@ -643,6 +652,30 @@ public final class SessionRuntime {
      *
      * @return 全文；什么都没有时返回 null
      */
+    /**
+     * 当前题已经听到的全文，不清空缓冲。页面用它立刻显示，不等静音交卷。
+     *
+     * @return 全文；什么都没有时返回 null
+     */
+    public String previewAnswer() {
+        StringBuilder joined = new StringBuilder();
+        for (String segment : answerSegments) {
+            appendPiece(joined, segment);
+        }
+        appendPiece(joined, openPartial);
+        return joined.isEmpty() ? null : joined.toString();
+    }
+
+    private static void appendPiece(StringBuilder joined, String piece) {
+        if (piece == null || piece.isBlank()) {
+            return;
+        }
+        if (!joined.isEmpty()) {
+            joined.append(' ');
+        }
+        joined.append(piece.trim());
+    }
+
     public String takeAnswer() {
         sealCurrent();
         awaitingFinal = false;

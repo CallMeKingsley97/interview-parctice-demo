@@ -6,8 +6,14 @@ import type {
   ReportResponse,
   SessionResponse,
   SpeechMode,
+  SpeechOptions,
   StartResponse,
+  ModelProfile,
 } from "./types";
+
+export function getSpeechOptions() {
+  return api<SpeechOptions>("/api/v1/interview/speech-options");
+}
 
 export function parseDocument(file: File) {
   const body = new FormData();
@@ -22,6 +28,8 @@ export function createSession(input: {
   resumeText: string;
   questionTypes: QuestionType[];
   speechMode: SpeechMode;
+  textModel: ModelProfile;
+  b2Profile: ModelProfile;
   cameraEnabled: boolean;
 }) {
   return api<CreateSessionResponse>("/api/v1/interview/sessions", {

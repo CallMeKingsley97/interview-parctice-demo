@@ -1,5 +1,18 @@
 export type QuestionType = "INTRODUCTORY" | "BEHAVIOURAL" | "TECHNICAL";
 export type SpeechMode = "B1" | "B2";
+export type ModelProfile = "local" | "remote";
+
+export type ProfileAvailability = {
+  local: boolean;
+  remote: boolean;
+};
+
+export type SpeechOptions = {
+  defaultMode: SpeechMode;
+  b1Available: boolean;
+  textModel: ProfileAvailability;
+  b2Profile: ProfileAvailability;
+};
 export type PlanStatus = "GENERATING" | "READY" | "FAILED" | "INVALID_JOB";
 export type SessionStatus = "CREATED" | "IN_PROGRESS" | "ENDING" | "COMPLETED" | "ABORTED" | "FAILED";
 export type ReportStatus = "NONE" | "GENERATING" | "READY" | "EMPTY" | "FAILED";
@@ -54,6 +67,7 @@ export type SessionResponse = {
   speechMode: SpeechMode;
   speechModeReason: string;
   questionCount: number;
+  planMessage?: string | null;
 };
 
 export type StartResponse = {

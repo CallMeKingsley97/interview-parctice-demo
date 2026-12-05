@@ -112,7 +112,7 @@ public class TurnProcessor {
         AgentDtos.ClassifyResponse response;
         try {
             response = agentClient.classify(new AgentDtos.ClassifyRequest(
-                    question, text, roundNo, followUpCount, openGap));
+                    question, text, roundNo, followUpCount, openGap), runtime.getTextModel());
         } catch (RuntimeException ex) {
             log.warn("Classify agent failed. sessionId={}, turnId={}", sessionId, turnId, ex);
             publishError(sessionId, "Classification failed");
@@ -126,7 +126,8 @@ public class TurnProcessor {
         if (decision.action() == ClassificationPolicy.Action.CLARIFICATION) {
             transcriptService.updateClassification(sessionId, seq, TranscriptClassification.CLARIFICATION);
             try {
-                AgentDtos.TextResponse clarified = agentClient.clarify(new AgentDtos.ClarifyRequest(question, text));
+                AgentDtos.TextResponse clarified = agentClient.clarify(
+                        new AgentDtos.ClarifyRequest(question, text), runtime.getTextModel());
                 String prompt = requireText(clarified.text());
                 return TurnRegistry.TurnOutcome.clarification(prompt, displayZh(clarified.textZh()), slot.slotNo(),
                         runtime.getTotalSlots(), slot.questionType().name(), followUpCount);
@@ -153,7 +154,7 @@ public class TurnProcessor {
         String referenceZh;
         try {
             AgentDtos.TextResponse followed = agentClient.followUp(new AgentDtos.FollowUpRequest(
-                    question, text, decision.quote(), decision.gap(), followUpCount));
+                    question, text, decision.quote(), decision.gap(), followUpCount), runtime.getTextModel());
             prompt = requireText(followed.text());
             referenceZh = displayZh(followed.textZh());
         } catch (RuntimeException ex) {
