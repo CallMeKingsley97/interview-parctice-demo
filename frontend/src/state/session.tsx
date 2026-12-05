@@ -182,8 +182,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const micOpening = useRef(false);
   const clientSeq = useRef(0);
   const speechTouched = useRef(false);
-  const textTouched = useRef(false);
-  const b2Touched = useRef(false);
+  const profileTouched = useRef(false);
   const pingTimer = useRef(0);
   const micRun = useRef(0);
   const micTicket = useRef(0);
@@ -691,9 +690,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (cancel) return;
       const mode = options.defaultMode === "B2" ? "B2" : "B1";
       setState((current) => {
-        const textModel = chooseProfile(textTouched.current, current.form.textModel, options.textModel);
-        const b2Profile = chooseProfile(b2Touched.current, current.form.b2Profile, options.b2Profile);
-        const speechMode = b2Profile === "local" || !options.b1Available
+        const profile = chooseProfile(profileTouched.current, current.form.textModel, {
+          local: options.textModel?.local !== false && options.b2Profile?.local !== false,
+          remote: options.textModel?.remote === true && options.b2Profile?.remote === true,
+        });
+        const speechMode = profile === "local" || !options.b1Available
           ? "B2"
           : speechTouched.current
             ? current.form.speechMode
@@ -703,7 +704,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           b1Available: options.b1Available,
           textAvailable: options.textModel ?? current.textAvailable,
           b2Available: options.b2Profile ?? current.b2Available,
-          form: { ...current.form, speechMode, textModel, b2Profile },
+          form: { ...current.form, speechMode, textModel: profile, b2Profile: profile },
         };
       });
     }).catch(() => undefined);
@@ -715,14 +716,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const actions = useMemo<SessionActions>(() => ({
     setField(key, value) {
       if (key === "speechMode") speechTouched.current = true;
-      if (key === "textModel") textTouched.current = true;
-      if (key === "b2Profile") b2Touched.current = true;
+      if (key === "textModel") profileTouched.current = true;
       setState((current) => {
-        if (key === "speechMode" && value === "B1" && (current.form.b2Profile === "local" || !current.b1Available)) {
+        if (key === "speechMode" && value === "B1" && (current.form.textModel === "local" || !current.b1Available)) {
           return current;
         }
         const form = { ...current.form, [key]: value };
-        if (key === "b2Profile" && value === "local") form.speechMode = "B2";
+        if (key === "textModel") {
+          form.b2Profile = value === "remote" ? "remote" : "local";
+          if (form.b2Profile === "local") form.speechMode = "B2";
+        }
         if (key === "cameraOn" && value === false) form.consent = false;
         const errors = { ...current.errors };
         if (key === "jobTitle") delete errors.title;
