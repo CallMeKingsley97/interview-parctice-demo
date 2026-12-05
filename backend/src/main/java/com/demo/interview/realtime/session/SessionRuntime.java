@@ -745,6 +745,34 @@ public final class SessionRuntime {
         return false;
     }
 
+    /**
+     * 新转写如果以前一段已交卷原文开头，只留下多出来的词。没有新词时返回 null。
+     *
+     * @param text 新到的转写
+     * @return 去掉已交卷前缀后的文本；应整段丢掉时返回 null
+     */
+    public String withoutSealedPrefix(String text) {
+        String incoming = normalize(text);
+        if (incoming.isEmpty()) {
+            return null;
+        }
+        String matched = null;
+        for (String sealed : sealedSegments) {
+            if (incoming.equals(sealed)) {
+                return null;
+            }
+            if (incoming.startsWith(sealed + " ")
+                    && (matched == null || sealed.length() > matched.length())) {
+                matched = sealed;
+            }
+        }
+        if (matched == null) {
+            return incoming;
+        }
+        String tail = incoming.substring(matched.length()).trim();
+        return tail.isEmpty() ? null : tail;
+    }
+
     private void sealCurrent() {
         List<String> next = new ArrayList<>();
         for (String segment : answerSegments) {

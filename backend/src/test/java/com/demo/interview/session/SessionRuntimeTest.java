@@ -163,6 +163,11 @@ class SessionRuntimeTest {
         assertThat(runtime.overlapsSealed("I led the migration")).isTrue();
         assertThat(runtime.overlapsSealed("I led the migration now")).isTrue();
         assertThat(runtime.overlapsSealed("I checked the late rows")).isFalse();
+        assertThat(runtime.withoutSealedPrefix("I led the migration")).isNull();
+        assertThat(runtime.withoutSealedPrefix("I led the migration and we shipped it"))
+                .isEqualTo("and we shipped it");
+        assertThat(runtime.withoutSealedPrefix("I checked the late rows"))
+                .isEqualTo("I checked the late rows");
     }
 
     @Test

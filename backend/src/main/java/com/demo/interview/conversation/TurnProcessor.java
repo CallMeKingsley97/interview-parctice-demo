@@ -33,6 +33,8 @@ public class TurnProcessor {
     private static final Logger log = LoggerFactory.getLogger(TurnProcessor.class);
 
     private static final String ERROR_CODE = "INTERNAL_ERROR";
+    private static final String REPEAT_EN = "Please say that once more.";
+    private static final String REPEAT_ZH = "请再说一遍。";
 
     private final AgentClient agentClient;
     private final ClassificationPolicy classificationPolicy;
@@ -116,7 +118,7 @@ public class TurnProcessor {
         } catch (RuntimeException ex) {
             log.warn("Classify agent failed. sessionId={}, turnId={}", sessionId, turnId, ex);
             publishError(sessionId, "Classification failed");
-            return TurnRegistry.TurnOutcome.error();
+            return TurnRegistry.TurnOutcome.repeat(REPEAT_EN, REPEAT_ZH);
         }
 
         ClassificationPolicy.Decision decision = classificationPolicy.decide(

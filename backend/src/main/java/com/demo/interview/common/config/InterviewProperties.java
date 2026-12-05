@@ -33,9 +33,10 @@ public record InterviewProperties(
      * @param minQuestions        初始题数下限
      * @param questionSeconds     每道主问题的预算秒数，用来算初始题数
      * @param minQuestionSeconds  一道题所占的最少秒数，用来算含续题的上限
+     * @param retryBackoffMs     计划失败后第一次再试前的等待；之后按 2、4 倍拉开
      */
     public record Plan(int minQuestions, int questionSeconds, int minQuestionSeconds,
-                       long timeoutMs, int maxRetries,
+                       long timeoutMs, int maxRetries, long retryBackoffMs,
                        int poolCore, int poolMax, int poolQueue) {
     }
 

@@ -173,6 +173,31 @@ class OrchestratorQuestionHoldTest {
     }
 
     @Test
+    void classifyFailureAsksForARepeatAndDropsTheSealedPrefix() {
+        String sessionId = "ses_repeat";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.repeat("Please say that once more.", "请再说一遍。"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        assertThat(spoken).hasSize(3);
+        assertThat(spoken.get(2).text()).isEqualTo("Please say that once more.");
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("I led the migration"), eq(TranscriptSource.B1_ASR));
+
+        played(sessionId, spoken.get(2).turnId());
+        listener.onFinalTranscript("I led the migration and we shipped it", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("and we shipped it"), eq(TranscriptSource.B1_ASR));
+    }
+
+    @Test
     void partialWithoutAFinalWaitsOneMoreSilence() {
         String sessionId = "ses_partial";
         when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))

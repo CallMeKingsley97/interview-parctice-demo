@@ -136,6 +136,10 @@ public class PlanGenerationService {
                 return;
             }
             log.warn("Plan attempt failed, sessionId={}, attempt={}, error={}", sessionId, attempt, lastError);
+            if (attempt < attempts && !park(backoffMillis(attempt))) {
+                lastError = "Plan generation interrupted";
+                break;
+            }
         }
         if (aborted(sessionId)) {
             return;
@@ -170,6 +174,39 @@ public class PlanGenerationService {
                 PlanStatus.FAILED.name(), "PLAN_FAILED", truncate(message), now);
         sessionMapper.updatePlanStatus(sessionId, PlanStatus.FAILED.name(), now);
         publishStatus(sessionId, PlanStatus.FAILED, truncate(message));
+    }
+
+    /**
+     * 第 1 次失败后再等基数，之后 2 倍、4 倍。基数为 0 时不等待，单测用这个跳过睡眠。
+     *
+     * @param attempt 刚失败的是第几次，从 1 开始
+     * @return 等待毫秒
+     */
+    private long backoffMillis(int attempt) {
+        long base = Math.max(0L, properties.plan().retryBackoffMs());
+        if (base == 0 || attempt < 1) {
+            return 0L;
+        }
+        int shift = Math.min(attempt - 1, 3);
+        return base << shift;
+    }
+
+    /**
+     * @param millis 等待毫秒
+     * @return 没被中断时返回 true
+     */
+    private static boolean park(long millis) {
+        if (millis <= 0) {
+            return true;
+        }
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            log.warn("Plan retry backoff interrupted");
+            return false;
+        }
     }
 
     private boolean aborted(String sessionId) {

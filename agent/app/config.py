@@ -29,14 +29,14 @@ class Settings(BaseSettings):
     # 1000-1500ms for this process to return a structured error before the Java
     # client aborts the socket. The model round trip is usually 2.6s or more,
     # so the old 2.5s budget fired before the model could answer.
-    # plan: interview.plan.timeout-ms = 32000
-    # 10 道题含 textZh，glm-4.6v 成功样本约 15~17s；18s 会在变慢时被掐断。
-    # 单次 30s，后端多留 2000ms 返回结构化错误。
-    # dialogue: dialogue-read-timeout-ms = 12000
+    # plan: interview.plan.timeout-ms = 47000
+    # 10 道题含 textZh，glm-4.6v 慢的时候会超过 30s。
+    # 单次 45s，后端多留 2000ms 返回结构化错误。
+    # dialogue: dialogue-read-timeout-ms = 22000
     # summary: summary-read-timeout-ms = 15000
     # report: report-read-timeout-ms = 25000
-    llm_timeout_plan_seconds: float = 30.0
-    llm_timeout_dialogue_seconds: float = 10.5
+    llm_timeout_plan_seconds: float = 45.0
+    llm_timeout_dialogue_seconds: float = 20.0
     llm_timeout_summary_seconds: float = 13.5
     llm_timeout_report_seconds: float = 23.0
     llm_temperature: float | None = 0

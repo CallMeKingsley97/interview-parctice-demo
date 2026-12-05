@@ -95,6 +95,17 @@ public class TurnRegistry {
             return new TurnOutcome(Kind.ERROR, null, null, null, null, 0, 0, null, 0, false);
         }
 
+        /**
+         * 分类失败：不推进槽位，把固定的重说提示交给编排器念出来。
+         *
+         * @param text        英文口播
+         * @param referenceZh 中文参考
+         * @return 重说结果
+         */
+        public static TurnOutcome repeat(String text, String referenceZh) {
+            return new TurnOutcome(Kind.REPEAT, null, null, text, referenceZh, 0, 0, null, 0, false);
+        }
+
         public static TurnOutcome clarification(String text, int slotNo, int totalSlots,
                                                 String questionType, int followUpCount) {
             return clarification(text, null, slotNo, totalSlots, questionType, followUpCount);
@@ -141,6 +152,7 @@ public class TurnRegistry {
         NEXT_QUESTION,
         ENDING,
         ERROR,
+        REPEAT,
         IGNORED
     }
 }

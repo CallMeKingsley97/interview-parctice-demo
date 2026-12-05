@@ -10,10 +10,10 @@ def test_env_file_lives_beside_the_agent_project() -> None:
 
 # application.yml 里后端读超时（毫秒），见 docs/demo-implementation-contract.md 第 7 节。
 BACKEND_READ_BUDGET_MS = {
-    "plan": 32000,
-    "classify": 12000,
-    "clarify": 12000,
-    "follow_up": 12000,
+    "plan": 47000,
+    "classify": 22000,
+    "clarify": 22000,
+    "follow_up": 22000,
     "section": 15000,
     "snapshot": 15000,
     "rollup": 15000,
@@ -23,10 +23,10 @@ BACKEND_READ_BUDGET_MS = {
 
 def test_model_timeouts_fit_backend_read_budgets() -> None:
     settings = Settings(_env_file=None)
-    assert settings.llm_timeout_for("plan") == 30.0
-    assert settings.llm_timeout_for("classify") == 10.5
-    assert settings.llm_timeout_for("clarify") == 10.5
-    assert settings.llm_timeout_for("follow_up") == 10.5
+    assert settings.llm_timeout_for("plan") == 45.0
+    assert settings.llm_timeout_for("classify") == 20.0
+    assert settings.llm_timeout_for("clarify") == 20.0
+    assert settings.llm_timeout_for("follow_up") == 20.0
     assert settings.llm_timeout_for("section") == 13.5
     assert settings.llm_timeout_for("snapshot") == 13.5
     assert settings.llm_timeout_for("rollup") == 13.5
@@ -80,4 +80,4 @@ def test_remote_settings_do_not_reuse_the_local_model(tmp_path: Path, monkeypatc
     assert settings.llm_model == "gpt-4.1-mini"
     assert settings.llm_api_key.get_secret_value() == "remote-key"
     assert settings.llm_configured is True
-    assert settings.llm_timeout_for("plan") == 30.0
+    assert settings.llm_timeout_for("plan") == 45.0

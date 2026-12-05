@@ -49,8 +49,8 @@ app/
 | `AGENT_LLM_API_KEY` | 空 | 空则调用返回 `MODEL_UNAVAILABLE` |
 | `AGENT_LLM_MODEL` | 空 | Azure 时是 deployment 名 |
 | `AGENT_LLM_API_VERSION` | `2024-10-21` | 仅 Azure |
-| `AGENT_LLM_TIMEOUT_PLAN_SECONDS` | `30` | 写计划。短于后端 `interview.plan.timeout-ms`（32000） |
-| `AGENT_LLM_TIMEOUT_DIALOGUE_SECONDS` | `10.5` | 分类、澄清、追问。短于 `dialogue-read-timeout-ms`（12000） |
+| `AGENT_LLM_TIMEOUT_PLAN_SECONDS` | `45` | 写计划。短于后端 `interview.plan.timeout-ms`（47000） |
+| `AGENT_LLM_TIMEOUT_DIALOGUE_SECONDS` | `20` | 分类、澄清、追问。短于 `dialogue-read-timeout-ms`（22000） |
 | `AGENT_LLM_TIMEOUT_SUMMARY_SECONDS` | `13.5` | 小节、截图、汇总。短于 `summary-read-timeout-ms`（15000） |
 | `AGENT_LLM_TIMEOUT_REPORT_SECONDS` | `23` | 评分。短于 `report-read-timeout-ms`（25000） |
 | `AGENT_LLM_MAX_CONCURRENCY` | `4` | 同时在飞的模型调用数 |

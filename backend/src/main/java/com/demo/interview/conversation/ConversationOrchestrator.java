@@ -380,9 +380,14 @@ public class ConversationOrchestrator {
         if (phase != SessionRuntime.HoldPhase.COLLECTING) {
             return;
         }
-        if (runtime.overlapsSealed(text)) {
+        String fresh = runtime.withoutSealedPrefix(text);
+        if (fresh == null || fresh.isBlank()) {
             return;
         }
+        if (runtime.overlapsSealed(fresh)) {
+            return;
+        }
+        text = fresh;
         runtime.getOrCreatePendingUserTurnId(idGenerator::turnId);
         int generation;
         if (endpoint) {
@@ -480,7 +485,7 @@ public class ConversationOrchestrator {
         TurnRegistry.TurnOutcome outcome = turnProcessor.processFinal(
                 sessionId, turnId, roundNo, text, effectiveSource);
         switch (outcome.kind()) {
-            case CLARIFICATION, FOLLOW_UP, NEXT_QUESTION -> speakOutcome(sessionId, outcome);
+            case CLARIFICATION, FOLLOW_UP, NEXT_QUESTION, REPEAT -> speakOutcome(sessionId, outcome);
             case ENDING -> {
                 if (!extendInterview(sessionId, runtime)) {
                     requestEnding(sessionId);
@@ -531,7 +536,7 @@ public class ConversationOrchestrator {
         publishAiState(sessionId, AiState.SPEAKING, turnId);
         SessionRuntime.PromptKind kind;
         switch (outcome.kind()) {
-            case CLARIFICATION -> {
+            case CLARIFICATION, REPEAT -> {
                 kind = SessionRuntime.PromptKind.CLARIFICATION;
                 publishAiText(sessionId, TurnKind.CLARIFICATION, text, referenceZh, turnId);
             }

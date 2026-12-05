@@ -55,8 +55,9 @@ interview:
     min-questions: 6
     question-seconds: 90
     min-question-seconds: 40
-    timeout-ms: 32000
+    timeout-ms: 47000
     max-retries: 3
+    retry-backoff-ms: 1000
     pool-core: 4
     pool-max: 8
     pool-queue: 32
@@ -103,7 +104,7 @@ interview:
   agent:
     base-url: ${AGENT_BASE_URL:http://localhost:8000}
     connect-timeout-ms: 500
-    dialogue-read-timeout-ms: 12000
+    dialogue-read-timeout-ms: 22000
     summary-read-timeout-ms: 15000
     report-read-timeout-ms: 25000
     dialogue-max-retries: 1
