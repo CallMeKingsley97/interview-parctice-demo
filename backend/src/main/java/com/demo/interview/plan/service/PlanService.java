@@ -205,8 +205,14 @@ public class PlanService {
             return null;
         }
         QuestionType type = sequence.get(nextNo - 1);
-        String focus = CompetencyCatalog.focus(type, nextNo);
-        String competency = CompetencyCatalog.competency(type, nextNo);
+        int occurrence = 0;
+        for (int index = 0; index < nextNo - 1; index++) {
+            if (sequence.get(index) == type) {
+                occurrence++;
+            }
+        }
+        String focus = RoleDuties.focus(type, occurrence, session.getJdText());
+        String competency = RoleDuties.competency(type, occurrence, session.getJdText());
         AgentDtos.PlanRequest request = new AgentDtos.PlanRequest(
                 session.getJobTitle(), session.getCompany(), session.getJdText(), session.getResumeText(),
                 session.getLanguage(),
@@ -287,8 +293,7 @@ public class PlanService {
             log.info("Plan apply skipped, session is not CREATED, sessionId={}", sessionId);
             return false;
         }
-        int count = request.slots() == null ? 0 : request.slots().size();
-        List<PlanSlotView> expected = buildFixedSlots(toTypes(request), count);
+        List<PlanSlotView> expected = slotsFromRequest(request);
         PlanValidator.ValidationResult validation = planValidator.validate(response, expected, request.resumeText());
         if (!validation.valid()) {
             log.warn("Plan validation failed, sessionId={}, reason={}", sessionId, validation.reason());
@@ -320,6 +325,29 @@ public class PlanService {
         sessionMapper.updatePlanStatus(sessionId, PlanStatus.READY.name(), now);
         generationService.publishStatus(sessionId, PlanStatus.READY, null);
         return true;
+    }
+
+    /**
+     * 用请求里已经排好的考察点做校验，避免落库时又按槽号重算。
+     *
+     * @param request 计划请求
+     * @param response Agent 响应
+     * @return 检查结果
+     */
+    public PlanValidator.Check checkPlan(AgentDtos.PlanRequest request, AgentDtos.PlanResponse response) {
+        return planValidator.check(response, slotsFromRequest(request), request.resumeText());
+    }
+
+    private static List<PlanSlotView> slotsFromRequest(AgentDtos.PlanRequest request) {
+        List<PlanSlotView> slots = new ArrayList<>();
+        if (request == null || request.slots() == null) {
+            return slots;
+        }
+        for (AgentDtos.SlotInput input : request.slots()) {
+            slots.add(new PlanSlotView(input.slotNo(), input.type(), input.focus(), input.competency(),
+                    null, null, 0, null, false));
+        }
+        return slots;
     }
 
     /**

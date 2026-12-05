@@ -98,14 +98,21 @@ public class PlanGenerationService {
         int questionCount = plannedCount(session);
         List<AgentDtos.SlotInput> inputs = new ArrayList<>(questionCount);
         int slotNo = 1;
+        int behavioural = 0;
+        int technical = 0;
         for (QuestionType type : SlotPlanner.plan(java.util.EnumSet.copyOf(types), questionCount)) {
+            int occurrence = switch (type) {
+                case BEHAVIOURAL -> behavioural++;
+                case TECHNICAL -> technical++;
+                default -> 0;
+            };
             inputs.add(new AgentDtos.SlotInput(slotNo, type,
-                    CompetencyCatalog.focus(type, slotNo), CompetencyCatalog.competency(type, slotNo)));
+                    RoleDuties.focus(type, occurrence, session.getJdText()),
+                    RoleDuties.competency(type, occurrence, session.getJdText())));
             slotNo++;
         }
-        AgentDtos.PlanRequest request = new AgentDtos.PlanRequest(
-                session.getJobTitle(), session.getCompany(), session.getJdText(), session.getResumeText(),
-                session.getLanguage(), inputs);
+        List<AgentDtos.SlotRewrite> rewrites = List.of();
+        AgentDtos.PlanResponse kept = null;
 
         int attempts = Math.max(1, properties.plan().maxRetries() + 1);
         String lastError = "Plan generation failed";
@@ -113,16 +120,29 @@ public class PlanGenerationService {
             if (aborted(sessionId)) {
                 return;
             }
+            AgentDtos.PlanRequest request = new AgentDtos.PlanRequest(
+                    session.getJobTitle(), session.getCompany(), session.getJdText(), session.getResumeText(),
+                    session.getLanguage(), inputs, rewrites);
             try {
                 AgentDtos.PlanResponse response = agentClient.plan(request,
                         ModelProfiles.textModel(session.getConfigSnapshot()));
-                if (planService.applyPlan(sessionId, plan, request, response)) {
+                AgentDtos.PlanResponse merged = PlanRewrite.merge(kept, response, rewrites);
+                PlanValidator.Check check = planService.checkPlan(request, merged);
+                if (check.ok() && planService.applyPlan(sessionId, plan, request, merged)) {
                     return;
                 }
                 if (aborted(sessionId)) {
                     return;
                 }
-                lastError = "Plan validation failed";
+                lastError = check.reason() == null ? "Plan validation failed" : check.reason();
+                if (check.rewriteable()) {
+                    kept = merged;
+                    rewrites = PlanRewrite.notes(merged, check.fixes());
+                    log.info("Plan will rewrite slots. sessionId={}, slots={}", sessionId, rewrites);
+                } else {
+                    kept = null;
+                    rewrites = List.of();
+                }
             } catch (AgentException ex) {
                 if (aborted(sessionId)) {
                     return;

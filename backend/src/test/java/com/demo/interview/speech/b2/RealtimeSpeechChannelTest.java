@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 /**
- * 智谱念稿把原句写回会话，并且对端挂断只重连一次。不访问智谱。
+ * 智谱念稿把原句写回会话。对端按时长挂断会再连，刚连上就断则停。不访问智谱。
  */
 class RealtimeSpeechChannelTest {
 
@@ -134,6 +134,55 @@ class RealtimeSpeechChannelTest {
         assertThat(listener.errors).isEmpty();
         assertThat(listener.modes).isEmpty();
         assertThat(harness.client.open).isTrue();
+    }
+
+    @Test
+    void glmHangupAfterAStableConnectionReconnectsAgain() {
+        Harness harness = harness(glmProperties());
+        harness.channel.speak("turn-1", "Please introduce yourself.");
+
+        harness.channel.markConnectionStable();
+        deliver(harness, Map.of("type", RealtimeProtocol.CALL_HANGUP));
+        harness.channel.markConnectionStable();
+        deliver(harness, Map.of("type", RealtimeProtocol.CALL_HANGUP));
+
+        assertThat(harness.client.connectCount).isEqualTo(3);
+        assertThat(listener.errors).isEmpty();
+        assertThat(assistantTexts(harness.client.sent)).containsExactly(
+                "Please introduce yourself.",
+                "Please introduce yourself.",
+                "Please introduce yourself.");
+    }
+
+    @Test
+    void glmRapidHangupStopsAfterOneReconnect() {
+        Harness harness = harness(glmProperties());
+
+        deliver(harness, Map.of("type", RealtimeProtocol.CALL_HANGUP));
+        deliver(harness, Map.of("type", RealtimeProtocol.CALL_HANGUP));
+
+        assertThat(harness.client.connectCount).isEqualTo(2);
+        assertThat(listener.errors).hasSize(1);
+        assertThat(listener.errors.get(0).code()).isEqualTo(SpeechError.SPEECH_CHANNEL_UNAVAILABLE);
+    }
+
+    @Test
+    void glmStopsAfterTheReconnectBudget() {
+        Harness harness = harness(glmProperties());
+
+        for (int i = 0; i < 8; i++) {
+            harness.channel.markConnectionStable();
+            deliver(harness, Map.of("type", RealtimeProtocol.CALL_HANGUP));
+        }
+        assertThat(harness.client.connectCount).isEqualTo(9);
+        assertThat(listener.errors).isEmpty();
+
+        harness.channel.markConnectionStable();
+        deliver(harness, Map.of("type", RealtimeProtocol.CALL_HANGUP));
+
+        assertThat(harness.client.connectCount).isEqualTo(9);
+        assertThat(listener.errors).hasSize(1);
+        assertThat(listener.errors.get(0).code()).isEqualTo(SpeechError.SPEECH_CHANNEL_UNAVAILABLE);
     }
 
     @Test

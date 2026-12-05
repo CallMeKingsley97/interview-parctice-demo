@@ -17,8 +17,9 @@ import java.util.List;
  * @param language      语言，默认 en-US
  * @param speechMode    请求模式，可空
  * @param cameraEnabled 是否开启摄像头
- * @param textModel     文字模型 local 或 remote，可空
- * @param b2Profile     B2 线路 local 或 remote，可空
+ * @param textModel        文字模型 local 或 remote，可空
+ * @param b2Profile        B2 线路 local 或 remote，可空
+ * @param durationMinutes  本场分钟数，可空。空则用配置默认时长；只接受 1 到 60 的整数
  */
 public record CreateSessionRequest(
         @NotBlank String jobTitle,
@@ -30,5 +31,6 @@ public record CreateSessionRequest(
         String speechMode,
         Boolean cameraEnabled,
         String textModel,
-        String b2Profile) {
+        String b2Profile,
+        Integer durationMinutes) {
 }

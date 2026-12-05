@@ -84,6 +84,8 @@ export function withPreview(current: AppState, page: PreviewPage): AppState {
     micPassedDeviceId: page === "check" ? "preview-mic" : current.micPassedDeviceId,
     micMessage: page === "check" ? "k:micReady" : current.micMessage,
     voiceLive: interview,
+    pageLink: interview ? "up" : current.pageLink,
+    speechLink: "up",
     captionLatencyMs: interview ? 900 : null,
     previousCaptionLatencyMs: interview ? 2700 : null,
     replyLatencyMs: page === "speaking" || page === "video" ? 7400 : null,

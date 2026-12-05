@@ -26,11 +26,18 @@ class PlanSlotInput(ContractModel):
     competency: str = Field(min_length=1)
 
 
+class PlanSlotRewrite(ContractModel):
+    slotNo: int = Field(ge=1)
+    reason: str = Field(min_length=1)
+    previousQuestion: str = ""
+
+
 class PlanRequest(ContractModel):
     jdText: str = Field(min_length=1)
     resumeText: str = ""
     language: str = Field(min_length=1)
     slots: list[PlanSlotInput] = Field(min_length=1)
+    rewrites: list[PlanSlotRewrite] = Field(default_factory=list)
 
 
 NonEmptyText = Annotated[str, Field(min_length=1)]

@@ -48,8 +48,28 @@ public final class StubAgent {
                 .willReturn(ok(scoreJson())));
     }
 
+    /**
+     * 用更高优先级覆盖计划响应，让槽数和本次请求一致。
+     *
+     * @param server    WireMock
+     * @param slotCount 返回的槽数，1 到 10
+     */
+    public static void stubPlan(WireMockServer server, int slotCount) {
+        server.stubFor(any(urlEqualTo("/internal/v1/plan"))
+                .atPriority(1)
+                .willReturn(ok(planJson(slotCount))));
+    }
+
     /** 合法 plan 响应：15 分钟初始 10 槽、问句、无 hook（测试简历为空）。 */
     public static String planJson() {
+        return planJson(10);
+    }
+
+    /**
+     * @param slotCount 槽数，1 到内置问句条数
+     * @return 计划 JSON
+     */
+    public static String planJson(int slotCount) {
         String[] questions = {
                 "Tell me about your background?",
                 "How do you handle conflict in a team?",
@@ -62,8 +82,9 @@ public final class StubAgent {
                 "What would you measure after a schema change?",
                 "How do you explain a trade-off to the team?"
         };
+        int count = Math.min(slotCount, questions.length);
         StringBuilder slots = new StringBuilder();
-        for (int index = 0; index < questions.length; index++) {
+        for (int index = 0; index < count; index++) {
             if (index > 0) {
                 slots.append(',');
             }

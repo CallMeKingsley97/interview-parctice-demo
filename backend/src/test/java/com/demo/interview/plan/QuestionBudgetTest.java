@@ -17,8 +17,10 @@ class QuestionBudgetTest {
     }
 
     @Test
-    void shortSessionKeepsTheMinimum() {
-        assertThat(QuestionBudget.initialCount(60_000, 6, 90)).isEqualTo(6);
-        assertThat(QuestionBudget.maximumCount(60_000, 6, 40)).isEqualTo(6);
+    void shortSessionFollowsDuration() {
+        assertThat(QuestionBudget.initialCount(180_000, 6, 90)).isEqualTo(2);
+        assertThat(QuestionBudget.initialCount(60_000, 6, 90)).isEqualTo(1);
+        assertThat(QuestionBudget.maximumCount(180_000, 2, 40)).isEqualTo(4);
+        assertThat(QuestionBudget.maximumCount(60_000, 1, 40)).isEqualTo(1);
     }
 }

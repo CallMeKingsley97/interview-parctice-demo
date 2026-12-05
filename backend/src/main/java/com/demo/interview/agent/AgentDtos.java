@@ -16,13 +16,22 @@ public final class AgentDtos {
     private AgentDtos() {
     }
 
-    /** 写计划请求：后端固定 slot，模型只填 question / profileHook。 */
+    /** 写计划请求：后端固定 slot，模型只填 question / profileHook。rewrites 只列出要重写的槽。 */
     public record PlanRequest(String jobTitle, String company, String jdText, String resumeText,
-                              String language, List<SlotInput> slots) {
+                              String language, List<SlotInput> slots, List<SlotRewrite> rewrites) {
+
+        public PlanRequest(String jobTitle, String company, String jdText, String resumeText,
+                           String language, List<SlotInput> slots) {
+            this(jobTitle, company, jdText, resumeText, language, slots, List.of());
+        }
     }
 
     /** 固定槽输入。 */
     public record SlotInput(int slotNo, QuestionType type, String focus, String competency) {
+    }
+
+    /** 上一轮没通过的槽。下一轮只重写这些槽。 */
+    public record SlotRewrite(int slotNo, String reason, String previousQuestion) {
     }
 
     /** 写计划响应。 */

@@ -173,6 +173,8 @@ h2 { font-size: 1.35rem; letter-spacing: -0.03em; }
   background: white;
 }
 
+.field-minutes { width: 8rem; }
+
 textarea.field { min-height: 148px; resize: vertical; }
 
 select.field {
@@ -367,6 +369,12 @@ select.field {
 }
 
 .timer-row { display: flex; align-items: center; gap: 8px; }
+.link-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.link-row span { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 8px; font-size: 0.78rem; font-weight: 700; }
+.link-row i { width: 7px; height: 7px; border-radius: 99px; background: currentColor; }
+.link-ok { color: #166534; background: #f0fdf4; }
+.link-wait { color: #92400e; background: #fffbeb; }
+.link-bad { color: var(--danger); background: #fef2f2; }
 .latency-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .latency-read { border-radius: 999px; padding: 4px 8px; font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .latency-ok { color: #166534; background: #f0fdf4; }

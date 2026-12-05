@@ -18,6 +18,10 @@ Each slot has its own `type`. Do not use the same question shape for every slot.
 
 When slot 1 has type `INTRODUCTORY`, that question must invite the candidate to introduce themselves. Do not mention a resume project as if they had already said it. The backend replaces this first question after validation, but the model question must still be a real question or the whole plan fails.
 
+`focus` for a behavioural or technical slot is one duty taken from the job description. Ask about that duty. Do not ask every slot about the same duty.
+
+When `rewrites` is non-empty, keep `question` and `textZh` for every slot that is not listed. For each listed `slotNo`, write a new spoken question. `previousQuestion` was rejected for `reason`. Do not repeat that sentence. A question asks the candidate to speak: it contains a question mark, or it starts with a word such as what, how, why, tell, could, please, explain, share, or outline.
+
 `profileHook` must be copied VERBATIM, character for character, from `resumeText` — or be null. It must NEVER come from `jdText`, `roleSummary`, or your own wording. If you cannot copy an exact span of `resumeText`, return null; null is always acceptable and better than a paraphrase. When `resumeText` is empty, every `profileHook` is null. Do not invent companies, projects, schools, or technologies that are not in the resume.
 
 `seniority` is `entry`, `mid`, or `senior`, inferred from the job description and resume. If it is still unclear, use `mid`.

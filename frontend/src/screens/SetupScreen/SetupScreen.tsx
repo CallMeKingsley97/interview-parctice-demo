@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { LanguageSwitch } from "../../components/LanguageSwitch";
+import { DURATION_MAX, DURATION_MIN } from "../../features/setup/duration";
 import { SAMPLE_CASES } from "../../features/setup/presets";
 import { useCopy, useLocale } from "../../i18n/locale";
 import type { MessageKey } from "../../i18n/messages";
@@ -66,6 +67,27 @@ export function SetupScreen() {
             <input ref={resumeFile} className="visually-hidden" type="file" accept=".pdf,.doc,.docx,.txt,.md,.html,.htm,application/pdf,text/plain,text/html,text/markdown" onChange={(event) => { const file = event.target.files?.[0]; if (file) void actions.parseFile("resume", file); event.target.value = ""; }} />
           </div>
         </div>
+        <label className="field-block">
+          <span>{t("duration")}</span>
+          <span className="upload-row">
+            <input
+              className="field field-minutes"
+              type="number"
+              inputMode="numeric"
+              min={DURATION_MIN}
+              max={DURATION_MAX}
+              step={1}
+              value={Number.isFinite(state.form.durationMinutes) ? state.form.durationMinutes : ""}
+              onChange={(event) => {
+                const raw = event.target.value;
+                actions.setField("durationMinutes", raw === "" ? Number.NaN : Number(raw));
+              }}
+            />
+            <span>{t("durationUnit")}</span>
+          </span>
+          {state.errors.duration && <small className="field-error">{copy(state.errors.duration)}</small>}
+          <p className="help">{t("durationHelp")}</p>
+        </label>
         <div className="field-block">
           <h2>{t("questionTypes")}</h2>
           <p className="help">{t("questionHelp")}</p>

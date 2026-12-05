@@ -31,6 +31,7 @@ export function createSession(input: {
   textModel: ModelProfile;
   b2Profile: ModelProfile;
   cameraEnabled: boolean;
+  durationMinutes: number;
 }) {
   return api<CreateSessionResponse>("/api/v1/interview/sessions", {
     method: "POST",

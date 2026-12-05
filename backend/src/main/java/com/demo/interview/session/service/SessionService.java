@@ -138,13 +138,14 @@ public class SessionService {
         session.setSessionStatus(SessionStatus.CREATED.name());
         session.setPlanStatus(PlanStatus.GENERATING.name());
         session.setReportStatus(ReportStatus.NONE.name());
-        int questionCount = QuestionBudget.initialCount(properties.session().durationMs(),
+        long durationMs = SessionDuration.resolveMillis(request.durationMinutes(), properties.session().durationMs());
+        int questionCount = QuestionBudget.initialCount(durationMs,
                 properties.plan().minQuestions(), properties.plan().questionSeconds());
         session.setQuestionCount(questionCount);
-        session.setDurationMs(properties.session().durationMs());
+        session.setDurationMs(durationMs);
         session.setSilenceMs((int) properties.answer().silenceMs());
         session.setCameraEnabled(Boolean.TRUE.equals(request.cameraEnabled()));
-        session.setConfigSnapshot(jsonCodec.toJson(configSnapshot(questionCount, textModel, b2Profile)));
+        session.setConfigSnapshot(jsonCodec.toJson(configSnapshot(questionCount, durationMs, textModel, b2Profile)));
         session.setVersion(0);
         session.setCreatedAt(now);
         session.setUpdatedAt(now);
@@ -430,10 +431,10 @@ public class SessionService {
         });
     }
 
-    private Map<String, Object> configSnapshot(int questionCount, String textModel, String b2Profile) {
+    private Map<String, Object> configSnapshot(int questionCount, long durationMs, String textModel, String b2Profile) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("questionCount", questionCount);
-        snapshot.put("durationMs", properties.session().durationMs());
+        snapshot.put("durationMs", durationMs);
         snapshot.put("silenceMs", properties.answer().silenceMs());
         snapshot.put("snapshotMinutes", properties.camera().snapshotMinutes());
         snapshot.put("ticketTtlSeconds", properties.ticket().ttlSeconds());

@@ -126,6 +126,30 @@ class PlanValidatorTest {
     }
 
     @Test
+    void spokenImperativeAndFullwidthQuestionMarkPass() {
+        List<AgentDtos.SlotOutput> slots = List.of(
+                new AgentDtos.SlotOutput(1, "Please introduce yourself for this role.", null),
+                new AgentDtos.SlotOutput(2, "Explain how you would evaluate faithfulness.", null),
+                new AgentDtos.SlotOutput(3, "Share a result you owned.", null),
+                new AgentDtos.SlotOutput(4, "你如何评估检索的相关性？", null));
+        assertThat(validator.validate(response(slots), expectedSlots(), RESUME).valid()).isTrue();
+    }
+
+    @Test
+    void oneBadQuestionAsksToRewriteOnlyThatSlot() {
+        List<AgentDtos.SlotOutput> slots = List.of(
+                new AgentDtos.SlotOutput(1, "Tell me about yourself?", null),
+                new AgentDtos.SlotOutput(2, "How do you handle conflict?", null),
+                new AgentDtos.SlotOutput(3, "Describe a difficult stakeholder.", null),
+                new AgentDtos.SlotOutput(4, "Execution", null));
+        PlanValidator.Check check = validator.check(response(slots), expectedSlots(), RESUME);
+        assertThat(check.rewriteable()).isTrue();
+        assertThat(check.fixes()).containsExactly(new PlanValidator.SlotFix(4, "question is not a question"));
+        assertThat(validator.validate(response(slots), expectedSlots(), RESUME).reason())
+                .isEqualTo("Slot 4 question is not a question");
+    }
+
+    @Test
     void sensitiveWordInQuestionFails() {
         List<AgentDtos.SlotOutput> slots = List.of(
                 new AgentDtos.SlotOutput(1, "What is your age?", null),

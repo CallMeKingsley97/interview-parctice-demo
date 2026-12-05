@@ -145,6 +145,16 @@ export function InterviewScreen() {
               <span>{left == null ? "" : formatClock(left)}</span>
             </div>
           </div>
+          <div className="link-row" role="status" aria-label={t("linkStatus")}>
+            <span className={state.pageLink === "down" ? "link-bad" : state.pageLink === "up" ? "link-ok" : "link-wait"}>
+              <i aria-hidden="true" />
+              {t("pageLink")} {state.pageLink === "up" ? t("linkUp") : state.pageLink === "down" ? t("linkDown") : t("linkWait")}
+            </span>
+            <span className={state.speechLink === "up" ? "link-ok" : "link-bad"}>
+              <i aria-hidden="true" />
+              {t("speechLink")} {state.speechLink === "up" ? t("linkUp") : t("linkDown")}
+            </span>
+          </div>
           {(state.captionLatencyMs != null || state.replyLatencyMs != null || state.previousCaptionLatencyMs != null) && (
             <div className="latency-row">
               <LatencyChip kind="caption" label={t("captionLatency")} ms={state.captionLatencyMs} unit={locale === "zh" ? "秒" : "s"} />

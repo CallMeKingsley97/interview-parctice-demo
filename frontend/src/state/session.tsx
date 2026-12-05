@@ -6,6 +6,7 @@ import { startCapture } from "../audio/capture";
 import { heardLevel } from "../audio/level";
 import { labelsHidden, listMicrophones, micErrorText, preferredMicrophoneId, runMicCheck, unlockMicrophones } from "../audio/micCheck";
 import { PlayerQueue } from "../audio/player";
+import { isDurationMinutes } from "../features/setup/duration";
 import { SAMPLE_CASES } from "../features/setup/presets";
 import { withPreview, type PreviewPage } from "./preview";
 import { freshClock, noteMic, takeCaption, takeReply, type LatencyClock } from "./latency";
@@ -21,6 +22,7 @@ export type FormState = {
   b2Profile: ModelProfile;
   cameraOn: boolean;
   consent: boolean;
+  durationMinutes: number;
 };
 
 export type AppState = LiveState & {
@@ -43,6 +45,8 @@ export type AppState = LiveState & {
   micMessage: string;
   micLevel: number;
   voiceLive: boolean;
+  pageLink: "connecting" | "up" | "down";
+  speechLink: "up" | "down";
   captionLatencyMs: number | null;
   previousCaptionLatencyMs: number | null;
   replyLatencyMs: number | null;
@@ -70,6 +74,7 @@ const initialForm = (): FormState => ({
   b2Profile: "local",
   cameraOn: false,
   consent: false,
+  durationMinutes: 15,
 });
 
 function chooseProfile(
@@ -109,6 +114,8 @@ function initialState(): AppState {
     micMessage: "",
     micLevel: 0,
     voiceLive: false,
+    pageLink: "connecting",
+    speechLink: "up",
     captionLatencyMs: null,
     previousCaptionLatencyMs: null,
     replyLatencyMs: null,
@@ -138,7 +145,7 @@ function planNotice(message: string) {
 }
 
 type SessionActions = {
-  setField: (key: keyof FormState, value: string | boolean) => void;
+  setField: (key: keyof FormState, value: string | boolean | number) => void;
   applyPreset: (id: string) => void;
   toggleType: (type: QuestionType, checked: boolean) => void;
   parseFile: (target: "jd" | "resume", file: File) => Promise<void>;
@@ -409,6 +416,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     setState((current) => {
       const next = { ...current, ...reduceEvent(current, event) };
+      if (event.type === "ERROR" && event.payload?.code === "SPEECH_CHANNEL_UNAVAILABLE") {
+        next.speechLink = "down";
+        next.banner = "k:speechDown";
+      }
       if (next.reportStatus !== current.reportStatus) noteTerminal(next.reportStatus);
       if (next.planStatus === "FAILED" && (current.planStatus !== "FAILED" || current.toast === "" || current.toast === "k:planFail")) {
         const notice = planNotice(next.planMessage);
@@ -446,6 +457,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         clientSeq.current += 1;
         sendEvent({ type: "PING", clientSeq: clientSeq.current, payload: { at: new Date().toISOString() } });
       }, 15000);
+      notePageLink();
+    };
+    socket.onclose = () => {
+      if (eventsWs.current !== socket) return;
+      notePageLink();
     };
     socket.onmessage = (message) => {
       if (typeof message.data !== "string") return;
@@ -455,6 +471,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         /* ignore malformed frames */
       }
     };
+  }
+
+  function notePageLink() {
+    const events = eventsWs.current?.readyState;
+    const audio = audioWs.current?.readyState;
+    let pageLink: AppState["pageLink"] = "connecting";
+    if (events === WebSocket.OPEN && audio === WebSocket.OPEN) pageLink = "up";
+    else if (events === WebSocket.CLOSED || audio === WebSocket.CLOSED) pageLink = "down";
+    setState((current) => (current.pageLink === pageLink ? current : { ...current, pageLink }));
   }
 
   function openAudio(url: string, ticket: string) {
@@ -471,6 +496,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
+        notePageLink();
         resolve();
       };
       socket.onclose = () => {
@@ -478,6 +504,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         levelPosted.current = -1;
         levelHeld.current = 0;
         patch({ voiceLive: false, micLevel: 0 });
+        notePageLink();
       };
       socket.onerror = () => {
         if (settled) return;
@@ -731,6 +758,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const errors = { ...current.errors };
         if (key === "jobTitle") delete errors.title;
         if (key === "jdText") delete errors.jd;
+        if (key === "durationMinutes") delete errors.duration;
         if (key === "cameraOn" || key === "consent") delete errors.camera;
         return { ...current, form, errors };
       });
@@ -791,6 +819,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const errors: Record<string, string> = {};
       if (!current.form.jobTitle.trim()) errors.title = "k:errTitle";
       if (!current.form.jdText.trim()) errors.jd = "k:errJd";
+      if (!isDurationMinutes(current.form.durationMinutes)) errors.duration = "k:errDuration";
       if (!current.typeOrder.length) errors.types = "k:errTypes";
       if (current.form.cameraOn && !current.form.consent) errors.camera = "k:errCamera";
       if (Object.keys(errors).length) {
@@ -809,6 +838,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           textModel: current.form.textModel,
           b2Profile: current.form.b2Profile,
           cameraEnabled: current.form.cameraOn,
+          durationMinutes: current.form.durationMinutes,
         });
         enteredReview.current = false;
         closingSpoken.current = false;
@@ -917,6 +947,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           reportStatus: "",
           banner: "",
           voiceLive: false,
+          speechLink: "up",
           micLevel: 0,
         }));
         await openAudio(current.audioUrl, current.audioTicket);

@@ -1,6 +1,8 @@
 package com.demo.interview.slice;
 
 import com.demo.interview.support.HttpTestClient;
+import com.demo.interview.support.SharedAgent;
+import com.demo.interview.support.StubAgent;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -237,5 +239,65 @@ class SessionApiTest extends IntegrationTestBase {
                 "/api/v1/interview/sessions/" + sessionId + "/plan/retry");
         assertThat(response.status()).isEqualTo(400);
         assertThat(response.json().path("error").path("code").asText()).isEqualTo("INVALID_JOB");
+    }
+
+    @Test
+    void createSessionStoresChosenDurationForEitherSpeechMode() {
+        StubAgent.stubPlan(SharedAgent.server(), 6);
+        HttpTestClient.Response ten = http().postJson("/api/v1/interview/sessions", sessionBody("B1", 10));
+        assertThat(ten.status()).as(ten.body()).isEqualTo(201);
+        JsonNode tenMinutes = ten.json();
+        assertStoredDuration(tenMinutes.path("sessionId").asText(), 600_000L, 6);
+        waitForPlanReady(tenMinutes.path("sessionId").asText());
+        Integer slots = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM interview_plan_slot WHERE session_id = ?",
+                Integer.class, tenMinutes.path("sessionId").asText());
+        assertThat(slots).isEqualTo(6);
+
+        StubAgent.stubAllSuccess(SharedAgent.server());
+        HttpTestClient.Response thirty = http().postJson("/api/v1/interview/sessions", sessionBody("B1", 30));
+        assertThat(thirty.status()).as(thirty.body()).isEqualTo(201);
+        assertStoredDuration(thirty.json().path("sessionId").asText(), 1_800_000L, 20);
+
+        HttpTestClient.Response twenty = http().postJson("/api/v1/interview/sessions", sessionBody("B1", 20));
+        assertThat(twenty.status()).as(twenty.body()).isEqualTo(201);
+        assertStoredDuration(twenty.json().path("sessionId").asText(), 1_200_000L, 13);
+    }
+
+    @Test
+    void createSessionRejectsDurationOutsideTheAllowedMinutes() {
+        for (int minutes : new int[] {0, 61, -1}) {
+            String title = "Duration Reject " + minutes;
+            HttpTestClient.Response response = http().postJson("/api/v1/interview/sessions", """
+                    {"jobTitle": "%s", "jdText": "Responsibilities\\nBuild pipelines\\nOwn quality",
+                     "questionTypes": ["TECHNICAL"], "durationMinutes": %d}""".formatted(title, minutes));
+            assertThat(response.status()).as(response.body()).isEqualTo(400);
+            assertThat(response.json().path("error").path("code").asText()).isEqualTo("INVALID_ARGUMENT");
+            assertThat(response.json().path("error").path("message").asText())
+                    .isEqualTo("durationMinutes must be a whole number from 1 to 60");
+            Integer stored = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM interview_session WHERE job_title = ?", Integer.class, title);
+            assertThat(stored).isZero();
+        }
+    }
+
+    private static String sessionBody(String speechMode, int durationMinutes) {
+        return """
+                {"jobTitle": "Data Engineer", "jdText": "Responsibilities\\nBuild pipelines\\nOwn quality",
+                 "questionTypes": ["TECHNICAL"], "speechMode": "%s", "durationMinutes": %d}"""
+                .formatted(speechMode, durationMinutes);
+    }
+
+    private void assertStoredDuration(String sessionId, long durationMs, int questionCount) {
+        Long storedDuration = jdbcTemplate.queryForObject(
+                "SELECT duration_ms FROM interview_session WHERE id = ?", Long.class, sessionId);
+        Integer storedCount = jdbcTemplate.queryForObject(
+                "SELECT question_count FROM interview_session WHERE id = ?", Integer.class, sessionId);
+        String snapshot = jdbcTemplate.queryForObject(
+                "SELECT config_snapshot FROM interview_session WHERE id = ?", String.class, sessionId);
+        assertThat(storedDuration).isEqualTo(durationMs);
+        assertThat(storedCount).isEqualTo(questionCount);
+        assertThat(JSON.readTree(snapshot).path("durationMs").asLong()).isEqualTo(durationMs);
+        assertThat(JSON.readTree(snapshot).path("questionCount").asInt()).isEqualTo(questionCount);
     }
 }

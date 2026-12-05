@@ -9,17 +9,20 @@ public final class QuestionBudget {
     }
 
     /**
-     * 开场时排进计划的题数。
+     * 开场时排进计划的题数。等于时长能放下的题数，至少 1 道。
+     * {@code minQuestions} 不把短场抬过这个数；时长已经不少于它时，结果就是时长算出的题数。
      *
      * @param durationMs       本场毫秒
-     * @param minQuestions     最少题数
+     * @param minQuestions     时长够用时的参考题数，短场不拿它做下限
      * @param questionSeconds  每道主问题预算的秒数
      * @return 初始题数
      */
     public static int initialCount(long durationMs, int minQuestions, int questionSeconds) {
-        int floor = Math.max(1, minQuestions);
         int fromDuration = countFor(durationMs, questionSeconds);
-        return Math.max(floor, fromDuration);
+        if (fromDuration >= Math.max(1, minQuestions)) {
+            return fromDuration;
+        }
+        return Math.max(1, fromDuration);
     }
 
     /**

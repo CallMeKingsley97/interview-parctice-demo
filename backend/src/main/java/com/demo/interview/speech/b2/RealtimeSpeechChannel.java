@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayOutputStream;
 import java.net.http.WebSocket;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -81,8 +82,18 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     private final Object contextLock = new Object();
     /** 正在重连时，这次 close 触发的 onClose 不再当作新的对端挂断。 */
     private volatile boolean reconnecting;
-    /** 智谱无 Speech 凭据时只重连一次。 */
-    private volatile boolean reconnectAttempted;
+    /**
+     * 智谱大约每 5 到 6 分钟主动关掉这条 Realtime。活过一拍心跳后再断，就再连。
+     * 刚连上就断只再试一次，避免挂断和重连来回打转。
+     */
+    private static final long STABLE_CONNECTION_MS = 30_000L;
+    private static final int MAX_RAPID_RECONNECTS = 1;
+    /** 一场里按时长重连的上限。15 分钟大约 3 次，这里覆盖更长的一场。 */
+    private static final int MAX_RECONNECTS = 8;
+    private Clock clock = Clock.systemUTC();
+    private long connectedAtMs;
+    private int reconnects;
+    private int rapidReconnects;
     private volatile boolean peerDropReported;
     private volatile WebSocket.Listener socketListener;
     /** speech_started 之后才允许提交；提交成功后要等下一次开口，或本地再次听到人声。 */
@@ -132,6 +143,7 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             connectSocket();
             sendSessionUpdate();
             this.open = true;
+            this.connectedAtMs = clock.millis();
         } catch (SpeechChannelException ex) {
             // Factory owns the open-time fallback; suppress runtime degradation for this instance.
             this.degraded = true;
@@ -773,6 +785,7 @@ public class RealtimeSpeechChannel implements SpeechChannel {
 
     /**
      * 对端挂断。智谱只重连这一条 Realtime，不读 Azure Speech，也不降到 B1。
+     * 服务端会按连接时长主动关闭，所以稳住的连接可以反复重连。
      * Azure 主机仍降到 B1。正在播放的 glm-tts 不重来。
      *
      * @param cause 挂断原因
@@ -787,10 +800,16 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             }
             if (!client.usesGlm()) {
                 degrade = true;
-            } else if (reconnectAttempted) {
+            } else if (reconnects >= MAX_RECONNECTS
+                    || (rapidReconnects >= MAX_RAPID_RECONNECTS && !connectionStable())) {
                 report = true;
             } else {
-                reconnectAttempted = true;
+                if (connectionStable()) {
+                    rapidReconnects = 0;
+                } else {
+                    rapidReconnects++;
+                }
+                reconnects++;
                 reconnecting = true;
                 reconnect = true;
                 this.open = false;
@@ -809,8 +828,17 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         }
     }
 
+    private boolean connectionStable() {
+        return clock.millis() - connectedAtMs >= STABLE_CONNECTION_MS;
+    }
+
+    /** 测试把当前连接标成已经活过一拍，用来覆盖服务端按时长掐断后的再次重连。 */
+    void markConnectionStable() {
+        this.connectedAtMs = clock.millis() - STABLE_CONNECTION_MS;
+    }
+
     private void reconnectGlm(String cause) {
-        log.warn("GLM realtime dropped; reconnecting once. reason={}", cause);
+        log.warn("GLM realtime dropped; reconnecting. attempt={}, reason={}", reconnects, cause);
         synchronized (this) {
             commitArmed = false;
             silenceAccumulatedMs = 0;
@@ -822,8 +850,9 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             sendGlmSessionUpdate();
             restored = rewriteSpokenContext();
             this.open = true;
-            log.info("GLM realtime reconnected. sessionId={}, restoredItems={}",
-                    context == null ? null : context.sessionId(), restored);
+            this.connectedAtMs = clock.millis();
+            log.info("GLM realtime reconnected. sessionId={}, restoredItems={}, attempt={}",
+                    context == null ? null : context.sessionId(), restored, reconnects);
         } catch (Exception ex) {
             this.open = false;
             log.warn("GLM realtime reconnect failed. reason={}", ex.getMessage());
@@ -843,7 +872,7 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     }
 
     /**
-     * 重连失败或第二次挂断。只报一次非致命错误，不打开 Azure SDK。
+     * 重连失败，或刚连上就再次断开、以及重连次数用尽。只报一次非致命错误，不打开 Azure SDK。
      *
      * @param cause 挂断原因
      */
