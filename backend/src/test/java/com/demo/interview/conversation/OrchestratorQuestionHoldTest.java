@@ -198,6 +198,94 @@ class OrchestratorQuestionHoldTest {
     }
 
     @Test
+    void speechStartedWhileCollectingWaitsUntilTheUserPauses() {
+        String sessionId = "ses_hold_speech";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 1, 1, "BEHAVIOURAL"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
+        listener.onSpeechStarted();
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor, never()).processFinal(anyString(), anyString(), anyInt(), anyString(), any());
+        assertThat(spoken).hasSize(2);
+
+        listener.onSpeechPaused();
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("I led the migration"), eq(TranscriptSource.B1_ASR));
+        assertThat(spoken.get(2).text()).isEqualTo(NEXT_QUESTION);
+    }
+
+    @Test
+    void continuedVoiceAfterAShortPauseDoesNotCloseTheAnswer() {
+        String sessionId = "ses_hold_continue";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 1, 1, "BEHAVIOURAL"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("To find the issue", TranscriptSource.B2_REALTIME_MODEL);
+        listener.onUserContinued();
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor, never()).processFinal(anyString(), anyString(), anyInt(), anyString(), any());
+
+        listener.onSpeechPaused();
+        listener.onFinalTranscript("and we shipped the fix", TranscriptSource.B2_REALTIME_MODEL);
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("To find the issue and we shipped the fix"), eq(TranscriptSource.B2_REALTIME_MODEL));
+    }
+
+    @Test
+    void bargeInAfterSynthesisStartsListeningWithoutWaitingForPlayback() {
+        String sessionId = "ses_barge_playing";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 1, 1, "BEHAVIOURAL"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        String questionTurn = spoken.get(1).turnId();
+        listener.onTtsEnd(questionTurn, false);
+
+        assertThat(runtimeRegistry.get(sessionId).holdPhase()).isEqualTo(SessionRuntime.HoldPhase.PROMPTING);
+        orchestrator.onBargeIn(sessionId, questionTurn);
+
+        assertThat(runtimeRegistry.get(sessionId).holdPhase()).isEqualTo(SessionRuntime.HoldPhase.COLLECTING);
+        listener.onFinalTranscript("let me jump in", TranscriptSource.B2_REALTIME_MODEL);
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("let me jump in"), eq(TranscriptSource.B2_REALTIME_MODEL));
+    }
+
+    @Test
+    void speechStartedThenAnotherTranscriptKeepsBothSentences() {
+        String sessionId = "ses_hold_more";
+        when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))
+                .thenReturn(TurnRegistry.TurnOutcome.nextQuestion(NEXT_QUESTION, 1, 1, "BEHAVIOURAL"));
+        startSession(sessionId);
+        finishOpening(sessionId);
+        played(sessionId, spoken.get(1).turnId());
+
+        listener.onFinalTranscript("I led the migration", TranscriptSource.B1_ASR);
+        listener.onSpeechStarted();
+        silence.fireLatest(sessionId);
+        listener.onSpeechPaused();
+        listener.onFinalTranscript("and we shipped it", TranscriptSource.B1_ASR);
+        silence.fireLatest(sessionId);
+
+        verify(turnProcessor).processFinal(eq(sessionId), anyString(), anyInt(),
+                eq("I led the migration and we shipped it"), eq(TranscriptSource.B1_ASR));
+    }
+
+    @Test
     void partialWithoutAFinalWaitsOneMoreSilence() {
         String sessionId = "ses_partial";
         when(turnProcessor.processFinal(anyString(), anyString(), anyInt(), anyString(), any()))

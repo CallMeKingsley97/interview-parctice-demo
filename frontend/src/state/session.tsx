@@ -254,7 +254,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       patch({ voiceLive: false, micLevel: 0 });
     }
     noteCandidatePause(rms);
-    if (!micWanted.current || live.speechMode !== "B1" || live.aiState !== "SPEAKING" || !live.turnId || bargeFor.current === live.turnId) {
+    // 合成往往已经结束，音频还在本地播。B2 不能等智谱再报开口，本地听到人声就停掉这一句。
+    if (!micWanted.current || live.aiState !== "SPEAKING" || !live.turnId || bargeFor.current === live.turnId) {
       if (live.aiState !== "SPEAKING") voicedMs.current = 0;
       return;
     }

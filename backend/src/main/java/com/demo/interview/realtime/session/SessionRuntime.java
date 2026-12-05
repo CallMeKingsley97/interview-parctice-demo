@@ -70,6 +70,8 @@ public final class SessionRuntime {
     private int silenceGeneration;
     private int armedGeneration = -1;
     private boolean silenceElapsed;
+    /** 候选人正在说这一小段。为 true 时到点的静音任务不能交卷。 */
+    private volatile boolean userSpeaking;
     private Runnable deferredOpening;
     private boolean questionAsked;
     private boolean wrapUpReminderSpoken;
@@ -264,6 +266,17 @@ public final class SessionRuntime {
      * @param turnId 轮次；null 表示任意
      * @return 动作，不存在返回 null
      */
+    /**
+     * 页面可能还在播的那一轮。合成已经结束时 currentSpeechTurnId 会被清掉，打断仍要找到它。
+     *
+     * @return 轮次；没有等待中的播报则返回 null
+     */
+    public String awaitingPlaybackTurnId() {
+        synchronized (pendingSpeechLock) {
+            return pendingSpeechTurnId;
+        }
+    }
+
     public Runnable takePendingSpeech(String turnId) {
         synchronized (pendingSpeechLock) {
             if (pendingSpeechTurnId == null) {
@@ -641,6 +654,24 @@ public final class SessionRuntime {
 
     public boolean silenceElapsed() {
         return silenceElapsed;
+    }
+
+    /**
+     * 候选人又开口了。交卷任务要先看这个标记，不能在话说到一半时判完。
+     */
+    public void noteUserSpeaking() {
+        userSpeaking = true;
+    }
+
+    /**
+     * 这一小段已经停住。
+     */
+    public void noteUserPaused() {
+        userSpeaking = false;
+    }
+
+    public boolean isUserSpeaking() {
+        return userSpeaking;
     }
 
     public boolean hasUncommittedAnswer() {

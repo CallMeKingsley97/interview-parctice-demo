@@ -47,6 +47,8 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     private static final int COMMIT_SILENCE_MS = 500;
     /** 归一化 RMS 低于此值视为静音。 */
     private static final double SILENCE_RMS = 0.02;
+    /** 已经开过口之后，高于此值视为还在说。用来接上同一轮里不再上报的 speech_started。 */
+    private static final double VOICE_RMS = 0.05;
 
     private final InterviewProperties properties;
     private final JsonCodec jsonCodec;
@@ -83,8 +85,10 @@ public class RealtimeSpeechChannel implements SpeechChannel {
     private volatile boolean reconnectAttempted;
     private volatile boolean peerDropReported;
     private volatile WebSocket.Listener socketListener;
-    /** speech_started 之后才允许提交；提交成功后要等下一次开口。 */
+    /** speech_started 之后才允许提交；提交成功后要等下一次开口，或本地再次听到人声。 */
     private boolean commitArmed;
+    /** 这场已经收到过开口。之后本地人声可以自己把提交重新打开。 */
+    private boolean heardSpeech;
     private int silenceAccumulatedMs;
 
     public RealtimeSpeechChannel(InterviewProperties properties, JsonCodec jsonCodec,
@@ -229,36 +233,61 @@ public class RealtimeSpeechChannel implements SpeechChannel {
 
     /**
      * 智谱 server VAD 只报开口、不提交缓冲区。开口之后连续静音约 500 毫秒，提交一次。
+     * 同一轮里继续说不会再来 speech_started，本地听到人声就重新允许提交，避免半句就被交卷。
      *
      * @param pcm16 刚上传的 16kHz 帧
      */
     private void noteCandidateAudio(byte[] pcm16) {
         boolean commit = false;
+        boolean continued = false;
         synchronized (this) {
+            double level = rms(pcm16);
             if (!commitArmed) {
-                return;
-            }
-            if (rms(pcm16) >= SILENCE_RMS) {
+                if (heardSpeech && level >= VOICE_RMS) {
+                    commitArmed = true;
+                    silenceAccumulatedMs = 0;
+                    continued = true;
+                }
+            } else if (level >= SILENCE_RMS) {
                 silenceAccumulatedMs = 0;
-                return;
+            } else {
+                silenceAccumulatedMs += PcmUtils.FRAME_DURATION_MS;
+                if (silenceAccumulatedMs >= COMMIT_SILENCE_MS) {
+                    commitArmed = false;
+                    silenceAccumulatedMs = 0;
+                    commit = true;
+                }
             }
-            silenceAccumulatedMs += PcmUtils.FRAME_DURATION_MS;
-            if (silenceAccumulatedMs < COMMIT_SILENCE_MS) {
-                return;
-            }
-            commitArmed = false;
-            silenceAccumulatedMs = 0;
-            commit = true;
+        }
+        if (continued) {
+            notifyUserContinued();
+        }
+        if (!commit) {
+            return;
         }
         try {
             client.send(Map.of("type", RealtimeProtocol.INPUT_AUDIO_BUFFER_COMMIT));
             log.info("GLM user audio committed after silence. sessionId={}", sessionId());
+            notifySpeechPaused();
         } catch (RuntimeException ex) {
             log.warn("GLM audio commit failed. sessionId={}", sessionId(), ex);
             synchronized (this) {
                 commitArmed = true;
                 silenceAccumulatedMs = COMMIT_SILENCE_MS - PcmUtils.FRAME_DURATION_MS;
             }
+            notifySpeechPaused();
+        }
+    }
+
+    /**
+     * 丢掉缓冲区里还没提交的音频。失败只记日志，下一次开口仍可再试。
+     */
+    private void clearInputBuffer() {
+        try {
+            client.send(Map.of("type", RealtimeProtocol.INPUT_AUDIO_BUFFER_CLEAR));
+            log.info("GLM input audio buffer cleared. sessionId={}", sessionId());
+        } catch (RuntimeException ex) {
+            log.warn("GLM input audio clear failed. sessionId={}", sessionId(), ex);
         }
     }
 
@@ -450,8 +479,10 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         log.debug("Realtime event received. type={}", type);
         switch (type) {
             case RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STARTED -> onSpeechStarted();
-            case RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STOPPED ->
-                    log.debug("User speech stopped. sessionId={}", sessionId());
+            case RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STOPPED -> {
+                log.debug("User speech stopped. sessionId={}", sessionId());
+                notifySpeechPaused();
+            }
             case RealtimeProtocol.INPUT_AUDIO_BUFFER_COMMITTED ->
                     log.debug("User audio committed. sessionId={}", sessionId());
             case RealtimeProtocol.TRANSCRIPTION_COMPLETED -> {
@@ -460,8 +491,11 @@ public class RealtimeSpeechChannel implements SpeechChannel {
                     listener.onFinalTranscript(transcript, TranscriptSource.B2_REALTIME_MODEL);
                 }
             }
-            case RealtimeProtocol.TRANSCRIPTION_FAILED ->
-                    log.warn("Input audio transcription failed. message={}", RealtimeProtocol.errorMessage(event));
+            case RealtimeProtocol.TRANSCRIPTION_FAILED -> {
+                log.warn("Input audio transcription failed. message={}", RealtimeProtocol.errorMessage(event));
+                // 这一段没有字。清掉缓冲区，下一句从空缓冲重新开口，不把失败的音频再交一次。
+                clearInputBuffer();
+            }
             case RealtimeProtocol.RESPONSE_CREATED -> responseActive = true;
             case RealtimeProtocol.RESPONSE_AUDIO_DELTA, RealtimeProtocol.RESPONSE_AUDIO_DELTA_LEGACY -> {
                 // 智谱这一轮的声音只来自 glm-tts，模型自己的音频不进入播放缓冲。
@@ -592,6 +626,7 @@ public class RealtimeSpeechChannel implements SpeechChannel {
             // 只停本地 glm-tts。不向智谱发 response.cancel，否则这一轮音频不会被提交。
             cancelLocalPlayback(this.currentTurnId);
             synchronized (this) {
+                heardSpeech = true;
                 commitArmed = true;
                 silenceAccumulatedMs = 0;
             }
@@ -614,6 +649,20 @@ public class RealtimeSpeechChannel implements SpeechChannel {
         SpeechChannelListener current = this.listener;
         if (current != null) {
             current.onSpeechStarted();
+        }
+    }
+
+    private void notifySpeechPaused() {
+        SpeechChannelListener current = this.listener;
+        if (current != null) {
+            current.onSpeechPaused();
+        }
+    }
+
+    private void notifyUserContinued() {
+        SpeechChannelListener current = this.listener;
+        if (current != null) {
+            current.onUserContinued();
         }
     }
 

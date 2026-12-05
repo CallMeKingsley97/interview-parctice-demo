@@ -39,6 +39,22 @@ public interface SpeechChannelListener {
     void onSpeechStarted();
 
     /**
+     * 候选人这一小段已经停住（B2 本地静音提交，或服务端 speech_stopped）。
+     * 开口期间被推迟的交卷从这里重新计时。B1 不发这个事件。
+     */
+    default void onSpeechPaused() {
+        // 默认无操作。只有需要把交卷让给开口的通道才覆盖。
+    }
+
+    /**
+     * 已经开过口，本地又听到人声。智谱同一轮里不会再发 speech_started，交卷要继续让开。
+     * 不打断正在播放的面试官音频，打断仍走 {@link #onSpeechStarted()} 或页面的 BARGE_IN。
+     */
+    default void onUserContinued() {
+        // 默认无操作。
+    }
+
+    /**
      * 一轮 TTS 开始。
      *
      * @param turnId      轮次

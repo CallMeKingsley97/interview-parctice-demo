@@ -12,6 +12,8 @@ public final class RealtimeProtocol {
     public static final String INPUT_AUDIO_BUFFER_APPEND = "input_audio_buffer.append";
     /** 客户端提交当前音频缓冲区。智谱 server VAD 不收尾时由本地静音触发。 */
     public static final String INPUT_AUDIO_BUFFER_COMMIT = "input_audio_buffer.commit";
+    /** 清掉还没提交的音频。空闲时不让缓冲区堆到下一次开口。 */
+    public static final String INPUT_AUDIO_BUFFER_CLEAR = "input_audio_buffer.clear";
     public static final String INPUT_AUDIO_BUFFER_SPEECH_STARTED = "input_audio_buffer.speech_started";
     public static final String INPUT_AUDIO_BUFFER_SPEECH_STOPPED = "input_audio_buffer.speech_stopped";
     public static final String INPUT_AUDIO_BUFFER_COMMITTED = "input_audio_buffer.committed";

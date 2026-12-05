@@ -177,6 +177,35 @@ class RealtimeSpeechChannelTest {
         deliver(harness, Map.of("type", RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STARTED));
         pushSilence(harness, 13);
         assertThat(count(harness.client.sent, RealtimeProtocol.INPUT_AUDIO_BUFFER_COMMIT)).isEqualTo(2);
+        assertThat(listener.pauses).isEqualTo(2);
+    }
+
+    @Test
+    void glmRearmsCommitWhenTheUserKeepsTalkingWithoutAnotherSpeechStarted() {
+        Harness harness = harness(glmProperties());
+        deliver(harness, Map.of("type", RealtimeProtocol.INPUT_AUDIO_BUFFER_SPEECH_STARTED));
+        pushSilence(harness, 13);
+        assertThat(count(harness.client.sent, RealtimeProtocol.INPUT_AUDIO_BUFFER_COMMIT)).isEqualTo(1);
+
+        pushVoice(harness, 2);
+        pushSilence(harness, 13);
+
+        assertThat(count(harness.client.sent, RealtimeProtocol.INPUT_AUDIO_BUFFER_COMMIT)).isEqualTo(2);
+        assertThat(listener.continued).isEqualTo(1);
+        assertThat(count(harness.client.sent, RealtimeProtocol.INPUT_AUDIO_BUFFER_CLEAR)).isZero();
+    }
+
+    @Test
+    void glmClearsTheBufferWhenTranscriptionFails() {
+        Harness harness = harness(glmProperties());
+
+        pushSilence(harness, 60);
+        assertThat(count(harness.client.sent, RealtimeProtocol.INPUT_AUDIO_BUFFER_CLEAR)).isZero();
+
+        deliver(harness, Map.of(
+                "type", RealtimeProtocol.TRANSCRIPTION_FAILED,
+                "error", Map.of("message", "asr.DoStreamAsrOnceV2 fail, err: <nil>")));
+        assertThat(count(harness.client.sent, RealtimeProtocol.INPUT_AUDIO_BUFFER_CLEAR)).isEqualTo(1);
     }
 
     @Test
@@ -318,6 +347,17 @@ class RealtimeSpeechChannelTest {
         return (Map<String, Object>) event.get("session");
     }
 
+    private static void pushVoice(Harness harness, int frames) {
+        byte[] loud = new byte[PcmUtils.FRAME_BYTES];
+        for (int i = 0; i < loud.length; i += 2) {
+            loud[i] = 0x40;
+            loud[i + 1] = 0x1F;
+        }
+        for (int i = 0; i < frames; i++) {
+            harness.channel.pushAudio(loud);
+        }
+    }
+
     private static void pushSilence(Harness harness, int frames) {
         byte[] silent = new byte[PcmUtils.FRAME_BYTES];
         for (int i = 0; i < frames; i++) {
@@ -440,6 +480,18 @@ class RealtimeSpeechChannelTest {
         private final List<String> finals = new ArrayList<>();
         private int ttsBegins;
         private int cancelledEnds;
+        private int pauses;
+        private int continued;
+
+        @Override
+        public void onSpeechPaused() {
+            pauses++;
+        }
+
+        @Override
+        public void onUserContinued() {
+            continued++;
+        }
 
         @Override
         public void onModeChanged(SpeechMode mode, String reason) {

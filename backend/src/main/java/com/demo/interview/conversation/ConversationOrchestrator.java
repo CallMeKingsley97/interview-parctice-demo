@@ -194,6 +194,10 @@ public class ConversationOrchestrator {
             return;
         }
         String target = turnId == null || turnId.isBlank() ? runtime.getCurrentSpeechTurnId() : turnId;
+        if (target == null) {
+            // 音频块已经发完，页面还在播。这一轮没有 currentSpeechTurnId，仍要停掉并开始听。
+            target = runtime.awaitingPlaybackTurnId();
+        }
         if (target == null || !runtime.markBargeIn(target)) {
             return;
         }
@@ -205,6 +209,15 @@ public class ConversationOrchestrator {
                 log.debug("cancelTurn failed. sessionId={}, turnId={}", sessionId, target, ex);
             }
         }
+        String bargeTurn = target;
+        executorRegistry.submit(sessionId, () -> {
+            SessionRuntime current = runtimeRegistry.get(sessionId);
+            if (current == null || current.isClosingStarted()
+                    || current.holdPhase() == SessionRuntime.HoldPhase.COLLECTING) {
+                return;
+            }
+            applyTtsEnd(sessionId, bargeTurn, true);
+        });
     }
 
     /**
@@ -408,6 +421,47 @@ public class ConversationOrchestrator {
         scheduleCommit(sessionId, generation);
     }
 
+    /**
+     * 收集答案时候选人又开口：作废已经排上的静音交卷，等这一小段停住再计时。
+     *
+     * @param sessionId 会话 ID
+     */
+    private void postponeCommitWhileUserSpeaks(String sessionId) {
+        SessionRuntime runtime = runtimeRegistry.get(sessionId);
+        if (runtime == null || runtime.isClosingStarted()) {
+            return;
+        }
+        if (runtime.holdPhase() != SessionRuntime.HoldPhase.COLLECTING) {
+            return;
+        }
+        runtime.bumpSilenceGeneration();
+    }
+
+    /**
+     * 这一小段停住了。已有未交卷的话，或收尾已闩上，就从现在重新等一段静音。
+     *
+     * @param sessionId 会话 ID
+     */
+    private void resumeCommitAfterUserPauses(String sessionId) {
+        SessionRuntime runtime = runtimeRegistry.get(sessionId);
+        if (runtime == null || runtime.isClosingStarted()) {
+            return;
+        }
+        runtime.noteUserPaused();
+        if (runtime.holdPhase() != SessionRuntime.HoldPhase.COLLECTING) {
+            return;
+        }
+        boolean wrapUp = runtime.isWrapUpLatched() && runtime.hasAskedQuestion();
+        if (!runtime.hasUncommittedAnswer() && !wrapUp) {
+            return;
+        }
+        int generation = runtime.silenceGeneration();
+        if (generation == 0) {
+            generation = runtime.bumpSilenceGeneration();
+        }
+        scheduleCommit(sessionId, generation);
+    }
+
     private void scheduleCommit(String sessionId, int generation) {
         long delayMs = properties.answer().silenceMs();
         SessionRuntime runtime = runtimeRegistry.get(sessionId);
@@ -429,6 +483,10 @@ public class ConversationOrchestrator {
             return;
         }
         if (!runtime.isCurrentGeneration(generation)) {
+            return;
+        }
+        if (runtime.isUserSpeaking()) {
+            // 人还在说。这一次到点作废，停住之后会按当前代次重新计时。
             return;
         }
         if (runtime.holdPhase() != SessionRuntime.HoldPhase.COLLECTING) {
@@ -931,7 +989,26 @@ public class ConversationOrchestrator {
 
         @Override
         public void onSpeechStarted() {
+            SessionRuntime runtime = runtimeRegistry.get(sessionId);
+            if (runtime != null) {
+                runtime.noteUserSpeaking();
+            }
             onBargeIn(sessionId, null);
+            executorRegistry.submit(sessionId, () -> postponeCommitWhileUserSpeaks(sessionId));
+        }
+
+        @Override
+        public void onSpeechPaused() {
+            executorRegistry.submit(sessionId, () -> resumeCommitAfterUserPauses(sessionId));
+        }
+
+        @Override
+        public void onUserContinued() {
+            SessionRuntime runtime = runtimeRegistry.get(sessionId);
+            if (runtime != null) {
+                runtime.noteUserSpeaking();
+            }
+            executorRegistry.submit(sessionId, () -> postponeCommitWhileUserSpeaks(sessionId));
         }
 
         @Override
